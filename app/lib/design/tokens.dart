@@ -13,3 +13,4 @@ export 'palette.dart';
 export 'typography.dart';
 export 'motion.dart';
 export 'haptics.dart';
+export 'theme.dart';

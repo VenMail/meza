@@ -33,29 +33,6 @@ class MezaMotion {
   static const Duration pulseDuration = Duration(milliseconds: 120);
   static const Curve pulseCurve = Curves.easeOutQuad;
 
-  // Convenience methods for common transitions
-
-  /// Default breathing — gentle spring
-  static Animation<double> breathe(AnimationController controller) {
-    return CurvedAnimation(
-      parent: controller,
-      curve: Curves.easeInOutSine,
-    );
-  }
-
-  /// Memory arriving — snappier spring
-  static Animation<double> arriving(AnimationController controller) {
-    return SpringSimulation(
-      arrive,
-      controller.value,
-      1.0,
-      VelocityEstimate(
-        pixelsPerSecond: Offset.zero,
-        time: Duration.zero,
-      ),
-    ).asAnimation(controller);
-  }
-
   /// Gentle fade — hush curve
   static Widget hushFade({
     required Widget child,
@@ -70,26 +47,29 @@ class MezaMotion {
     );
   }
 
-  /// Forget sweep — screen desaturation
+  /// Forget sweep — screen desaturation from color to grayscale.
+  /// [animation] drives 0→1; at 1 the child is fully desaturated.
   static Widget sweepDesaturate({
     required Widget child,
     required Animation<double> animation,
   }) {
     return AnimatedBuilder(
       animation: animation,
-      builder: (context, child) {
-        final value = CurvedAnimation(
-          parent: animation,
-          curve: sweepCurve,
-        ).value;
+      builder: (context, _) {
+        // 0 = full color, 1 = grayscale
+        final t = Curves.easeInOutQuart.transform(animation.value.clamp(0.0, 1.0));
+        // Linear interpolation between identity matrix (t=0) and luminosity matrix (t=1).
+        final r1 = 0.2126 * t;
+        final g1 = 0.7152 * t;
+        final b1 = 0.0722 * t;
         return ColorFiltered(
           colorFilter: ColorFilter.matrix([
-            0.2126 + 0.7874 * (1 - value), 0.7152 - 0.7152 * (1 - value), 0.0722 - 0.0722 * (1 - value), 0, 0,
-            0.2126 - 0.2126 * (1 - value), 0.7152 + 0.2848 * (1 - value), 0.0722 - 0.0722 * (1 - value), 0, 0,
-            0.2126 - 0.2126 * (1 - value), 0.7152 - 0.7152 * (1 - value), 0.0722 + 0.9278 * (1 - value), 0, 0,
-            0, 0, 0, 1, 0,
+            1 - t + r1, g1,         b1,         0, 0,
+            r1,         1 - t + g1, b1,         0, 0,
+            r1,         g1,         1 - t + b1, 0, 0,
+            0,          0,          0,          1, 0,
           ]),
-          child: child!,
+          child: child,
         );
       },
       child: child,
@@ -98,31 +78,71 @@ class MezaMotion {
 }
 
 /// Breathing controller — manages the avatar's 12/18/8 bpm rhythms.
+///
+/// The animation loops forward→reverse→forward in a sine-eased curve. When
+/// reduce-motion is enabled callers pass `reduceMotion: true` and the
+/// controller collapses to a stable mid-breath value (no kinesis), leaving
+/// presence to be expressed via opacity/hue by the painter. Principle #11.
 class BreathingController extends AnimationController {
+  bool _reduceMotion;
+
   BreathingController({
     required super.vsync,
     BreathingRate rate = BreathingRate.idle,
-  }) : super(
+    bool reduceMotion = false,
+  })  : _reduceMotion = reduceMotion,
+        super(
           duration: rate.duration,
           value: 0.5, // Start at mid-breath
-        );
-
-  void setRate(BreathingRate rate) {
-    duration = rate.duration;
-    forward();
+        ) {
+    addStatusListener(_onStatus);
   }
 
+  void _onStatus(AnimationStatus status) {
+    if (_reduceMotion) return;
+    if (status == AnimationStatus.completed) {
+      reverse();
+    } else if (status == AnimationStatus.dismissed) {
+      forward();
+    }
+  }
+
+  /// Start the loop. Safe to call repeatedly.
+  void start() {
+    if (_reduceMotion) {
+      stop();
+      value = 0.5;
+      return;
+    }
+    if (!isAnimating) {
+      forward();
+    }
+  }
+
+  /// Change the breathing rate without restarting the whole controller.
+  void setRate(BreathingRate rate) {
+    duration = rate.duration;
+    if (!_reduceMotion) forward();
+  }
+
+  /// Toggle reduce-motion at runtime (accessibility setting changed).
+  void setReduceMotion(bool value) {
+    if (_reduceMotion == value) return;
+    _reduceMotion = value;
+    if (value) {
+      stop();
+      this.value = 0.5;
+    } else {
+      start();
+    }
+  }
+
+  bool get reduceMotion => _reduceMotion;
+
   @override
-  void forward({double? from}) {
-    // Continuous breathing — loop between 0 and 1 with sine curve
-    addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        reverse();
-      } else if (status == AnimationStatus.dismissed) {
-        forward();
-      }
-    });
-    super.forward(from: from);
+  void dispose() {
+    removeStatusListener(_onStatus);
+    super.dispose();
   }
 }
 
@@ -134,11 +154,11 @@ enum BreathingRate {
   Duration get duration {
     switch (this) {
       case BreathingRate.idle:
-        return const Duration(milliseconds: 5000); // 5s = 12 bpm
+        return const Duration(milliseconds: 5000); // 5s cycle
       case BreathingRate.listening:
-        return const Duration(milliseconds: 3333); // 3.33s = 18 bpm
+        return const Duration(milliseconds: 3333);
       case BreathingRate.remembering:
-        return const Duration(milliseconds: 7500); // 7.5s = 8 bpm
+        return const Duration(milliseconds: 7500);
     }
   }
 }

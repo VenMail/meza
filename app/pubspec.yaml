@@ -72,3 +72,6 @@ flutter:
   
   assets:
     - assets/sounds/
+
+  shaders:
+    - shaders/orb.frag

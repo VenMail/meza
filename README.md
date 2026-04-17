@@ -43,11 +43,11 @@ docs/       Canonical docs + ADRs
 
 ## Status
 
-**M1 — Presence COMPLETE.** Flutter scaffold with AvatarField, Voice Picker, Companion View, Privacy Light, and full design token system. Tagged `v0.1.0-m1-flutter`.
+**M0 — Foundations COMPLETE.** Cargo workspace, CI, docs, ADRs, and Flutter UI scaffold. M1 UI slice (`v0.1.0-m1-flutter`) delivered as part of foundations.
 
-**Next: M2 — Voice.** Audio pipeline (STT/TTS), push-to-talk gesture, phoneme animation.
+**Next: M1 — Voice Core & Cache Spine (5 weeks).** STT/TTS streaming, avatar with barge-in, cache L0–L4 online.
 
-See [`docs/12-milestones.md`](docs/12-milestones.md) for full roadmap.
+See [`docs/12-milestones.md`](docs/12-milestones.md) for full M0–M7 roadmap aligned with original plan.
 
 ## License
 
