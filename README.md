@@ -27,6 +27,7 @@ Every contributor (human or agent) **must** read these before making non-trivial
 - [`docs/09-testing-strategy.md`](docs/09-testing-strategy.md) — tests & fitness functions
 - [`docs/10-non-goals.md`](docs/10-non-goals.md) — explicit non-goals
 - [`docs/11-ui-ux-brief.md`](docs/11-ui-ux-brief.md) — UI/UX design brief (2028-feel)
+- [`docs/12-milestones.md`](docs/12-milestones.md) — M1–M6 roadmap and deliverables
 - [`docs/adr/`](docs/adr/) — Architecture Decision Records
 
 ## Layout
@@ -42,7 +43,11 @@ docs/       Canonical docs + ADRs
 
 ## Status
 
-**M0 — scaffolding.** No feature code yet. Guardrails, docs, and CI are being wired. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the ADR process and PR checklist.
+**M1 — Presence COMPLETE.** Flutter scaffold with AvatarField, Voice Picker, Companion View, Privacy Light, and full design token system. Tagged `v0.1.0-m1-flutter`.
+
+**Next: M2 — Voice.** Audio pipeline (STT/TTS), push-to-talk gesture, phoneme animation.
+
+See [`docs/12-milestones.md`](docs/12-milestones.md) for full roadmap.
 
 ## License
 
