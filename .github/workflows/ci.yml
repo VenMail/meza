@@ -1,0 +1,117 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  rust:
+    name: Rust (core)
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: core } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: "rustfmt, clippy" }
+      - uses: Swatinem/rust-cache@v2
+      - name: Detect workspace members
+        id: rs
+        shell: bash
+        run: |
+          if grep -qE '^\s*members\s*=\s*\[\s*\]' Cargo.toml || \
+             ! grep -qE '^\s*"[^"]+"' <(awk '/members\s*=\s*\[/,/\]/' Cargo.toml); then
+            echo "empty=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::core/ workspace has no active members; skipping Rust build steps."
+          else
+            echo "empty=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: fmt
+        if: steps.rs.outputs.empty == 'false'
+        run: cargo fmt --all -- --check
+      - name: clippy
+        if: steps.rs.outputs.empty == 'false'
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: test
+        if: steps.rs.outputs.empty == 'false'
+        run: cargo test --all --locked
+
+  go:
+    name: Go (workers)
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: workers } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.22" }
+      - name: vet
+        run: go vet ./...
+      - name: lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+          working-directory: workers
+      - name: test
+        run: go test ./...
+
+  flutter:
+    name: Flutter (app)
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Detect Flutter project
+        id: fl
+        shell: bash
+        run: |
+          if [ -f pubspec.yaml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::app/pubspec.yaml not present yet; skipping Flutter CI (initialized in M1)."
+          fi
+      - uses: subosito/flutter-action@v2
+        if: steps.fl.outputs.present == 'true'
+        with: { channel: stable }
+      - name: pub get
+        if: steps.fl.outputs.present == 'true'
+        run: flutter pub get
+      - name: format
+        if: steps.fl.outputs.present == 'true'
+        run: dart format --set-exit-if-changed .
+      - name: analyze
+        if: steps.fl.outputs.present == 'true'
+        run: flutter analyze
+      - name: test
+        if: steps.fl.outputs.present == 'true'
+        run: flutter test
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  licenses:
+    name: Dependency license check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: forbidden substrings in manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          forbidden=("whatsmeow" "mtproto" "telethon" "pyrogram" "baileys" "whatsapp-web")
+          manifests=$(git ls-files '*Cargo.toml' '*go.mod' '*pubspec.yaml' || true)
+          for f in $manifests; do
+            for s in "${forbidden[@]}"; do
+              if grep -qi "$s" "$f"; then
+                echo "::error file=$f::forbidden dependency substring '$s' detected"
+                exit 1
+              fi
+            done
+          done

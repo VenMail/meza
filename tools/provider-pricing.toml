@@ -1,0 +1,23 @@
+# Reference provider pricing (April 2026).
+# Used by cost-harness. Changing REQUIRES an ADR.
+# See docs/06-cost-budgets.md.
+
+[llm.groq.llama_3_3_70b]
+input_usd_per_mtok  = 0.59
+output_usd_per_mtok = 0.79
+
+[llm.cerebras.llama_3_3_70b]
+input_usd_per_mtok  = 0.85
+output_usd_per_mtok = 1.20
+
+[stt.deepgram.nova_3]
+usd_per_minute = 0.0043
+
+[stt.groq.whisper_large_v3]
+usd_per_minute = 0.0040
+
+[tts.elevenlabs.turbo_v2]
+usd_per_mchar = 30.0
+
+[tts.cartesia.sonic]
+usd_per_mchar = 15.0

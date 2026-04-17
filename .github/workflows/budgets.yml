@@ -1,0 +1,105 @@
+name: budgets
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  architectural-fitness:
+    name: Architectural fitness functions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No LLM SDKs outside core/router
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Search source files only; allow references inside core/router and docs.
+          matches=$(git grep -nIE 'openai|anthropic|(^|[^a-z])groq($|[^a-z])|cerebras|google-genai|(^|[^a-z])gemini($|[^a-z])' -- \
+            'core/**/*.rs' 'workers/**/*.go' 'app/**/*.dart' \
+            ':!core/router/**' ':!docs/**' ':!tools/**' || true)
+          if [ -n "$matches" ]; then
+            echo "::error::LLM SDK references outside core/router/:"
+            echo "$matches"
+            exit 1
+          fi
+
+      - name: No outbound HTTP for messaging outside core/outreach
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Heuristic: WhatsApp/Twilio/Meta Graph API strings outside core/outreach.
+          matches=$(git grep -nIE 'graph\.facebook\.com|wa\.me/|api\.twilio\.com' -- \
+            'core/**' 'workers/**' 'app/**' \
+            ':!core/outreach/**' ':!docs/**' || true)
+          if [ -n "$matches" ]; then
+            echo "::error::Outbound messaging endpoint referenced outside core/outreach/:"
+            echo "$matches"
+            exit 1
+          fi
+
+      - name: Banned UI copy (psychology guardrails)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # User-facing copy lives in app/lib/**. Grep banned substrings, case-insensitive.
+          banned=("streak" "badge earned" "you haven't" "it's been [0-9]* days" "leaderboard" "points earned" "xp earned")
+          fail=0
+          for b in "${banned[@]}"; do
+            matches=$(git grep -nIiE "$b" -- 'app/lib/**' || true)
+            if [ -n "$matches" ]; then
+              echo "::error::banned copy '$b' present:"
+              echo "$matches"
+              fail=1
+            fi
+          done
+          exit $fail
+
+  latency-harness:
+    name: Latency harness (fitness function)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run latency harness (if present)
+        shell: bash
+        run: |
+          if [ -d tools/latency-harness ]; then
+            cargo run -q --manifest-path tools/latency-harness/Cargo.toml --release -- --budgets tools/budgets.toml
+          else
+            echo "::notice::latency-harness not yet implemented; skipping (tracked for M1)"
+          fi
+
+  cost-harness:
+    name: Cost harness (fitness function)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run cost harness (if present)
+        shell: bash
+        run: |
+          if [ -d tools/cost-harness ]; then
+            cargo run -q --manifest-path tools/cost-harness/Cargo.toml --release -- --budgets tools/budgets.toml --pricing tools/provider-pricing.toml
+          else
+            echo "::notice::cost-harness not yet implemented; skipping (tracked for M1)"
+          fi
+
+  cache-harness:
+    name: Cache hit-rate harness (fitness function)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run cache harness (if present)
+        shell: bash
+        run: |
+          if [ -d tools/cache-harness ]; then
+            cargo run -q --manifest-path tools/cache-harness/Cargo.toml --release -- --budgets tools/budgets.toml
+          else
+            echo "::notice::cache-harness not yet implemented; skipping (tracked for M2)"
+          fi

@@ -1,0 +1,54 @@
+name: docs
+
+on:
+  pull_request:
+
+jobs:
+  adr-required:
+    name: ADR required for sensitive areas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Changed files
+        id: diff
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          git fetch origin "$base" --depth=1 || true
+          changed=$(git diff --name-only "$base" "$head" || true)
+          echo "$changed" > /tmp/changed.txt
+          echo "files<<EOF" >> "$GITHUB_OUTPUT"
+          cat /tmp/changed.txt >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Check for sensitive-area change without ADR
+        shell: bash
+        run: |
+          set -euo pipefail
+          changed=$(cat /tmp/changed.txt)
+          sensitive=$(echo "$changed" | grep -E '^(core/router/|core/cache/|workers/outreach/|tools/budgets\.toml|tools/provider-pricing\.toml)' || true)
+          adr_added=$(echo "$changed" | grep -E '^docs/adr/[0-9]{4}-.*\.md$' || true)
+          if [ -n "$sensitive" ] && [ -z "$adr_added" ]; then
+            echo "::error::Changes in sensitive areas require a new ADR in docs/adr/."
+            echo "Sensitive files:"
+            echo "$sensitive"
+            exit 1
+          fi
+
+      - name: Check for new top-level dependency without ADR
+        shell: bash
+        run: |
+          set -euo pipefail
+          changed=$(cat /tmp/changed.txt)
+          manifests=$(echo "$changed" | grep -E '(^|/)Cargo\.toml$|(^|/)go\.mod$|(^|/)pubspec\.yaml$' || true)
+          adr_added=$(echo "$changed" | grep -E '^docs/adr/[0-9]{4}-.*\.md$' || true)
+          if [ -n "$manifests" ] && [ -z "$adr_added" ]; then
+            # Only fail if manifest change ADDS a dependency line (heuristic).
+            added=$(git diff --unified=0 "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" -- $manifests | grep -E '^\+[^+]' | grep -viE '^\+version|^\+edition|^\+authors|^\+name|^\+license|^\+description|^\+repository|^\+module|^\+go 1' || true)
+            if [ -n "$added" ]; then
+              echo "::warning::Manifest addition detected without a new ADR. Review whether this adds a dependency that requires an ADR."
+            fi
+          fi

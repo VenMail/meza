@@ -1,0 +1,27 @@
+# Mezaam budgets — CI-enforced.
+# Changing values here REQUIRES an ADR in docs/adr/.
+# See docs/06-cost-budgets.md.
+
+[cost]
+usd_per_dau_max = 0.03            # marginal $/DAU at 15 turns/day
+monthly_usd_per_dau_alert = 1.00  # alert, not gate
+
+[latency_p95_ms]
+cache_hit   = 350     # L1–L4
+fast_llm    = 700     # L5
+deep_llm    = 1400    # L6
+tts_duck    = 80
+bert_call   = 15
+
+[cache_hit_rate_min]
+week_2      = 0.20
+week_4      = 0.35
+week_8      = 0.50   # gate
+steady      = 0.50
+
+[quotas_per_user_daily]
+premium_tts_minutes = 20
+premium_stt_minutes = 45
+l5_turns            = 200
+l6_turns            = 15
+prefetches          = 60
