@@ -18,7 +18,7 @@ Thumbs.db
 # Rust
 /target
 **/target
-Cargo.lock
+# Commit Cargo.lock for binaries (gateway, harnesses) for reproducible builds.
 
 # Go
 **/bin/

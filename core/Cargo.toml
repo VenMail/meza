@@ -1,14 +1,14 @@
 [workspace]
 resolver = "2"
 members = [
-  # Populated as modules come online.
-  # "gateway",
-  # "router",
-  # "cache",
+  "proto",
+  "cache",
+  "router",
+  "gateway",
+  # Coming in later milestones:
   # "memory",
   # "companion",
   # "outreach",
-  # "proto",
 ]
 
 [workspace.package]
@@ -17,9 +17,39 @@ rust-version = "1.78"
 license = "UNLICENSED"
 repository = "https://github.com/mezaam/mezaam"
 
+[workspace.dependencies]
+tokio = { version = "1.38", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+async-trait = "0.1"
+axum = "0.7"
+tower = "0.5"
+tower-http = { version = "0.5", features = ["trace", "cors"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+blake3 = "1"
+parking_lot = "0.12"
+futures = "0.3"
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
+# Pragmatic allows — keep lint noise low so engineers focus on real issues.
+module_name_repetitions = { level = "allow", priority = 0 }
+doc_markdown = { level = "allow", priority = 0 }
+missing_errors_doc = { level = "allow", priority = 0 }
+missing_panics_doc = { level = "allow", priority = 0 }
+must_use_candidate = { level = "allow", priority = 0 }
+cast_precision_loss = { level = "allow", priority = 0 }
+cast_possible_truncation = { level = "allow", priority = 0 }
+cast_sign_loss = { level = "allow", priority = 0 }
+cast_lossless = { level = "allow", priority = 0 }
+similar_names = { level = "allow", priority = 0 }
+needless_pass_by_value = { level = "allow", priority = 0 }

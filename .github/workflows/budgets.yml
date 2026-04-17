@@ -15,10 +15,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Search source files only; allow references inside core/router and docs.
-          matches=$(git grep -nIE 'openai|anthropic|(^|[^a-z])groq($|[^a-z])|cerebras|google-genai|(^|[^a-z])gemini($|[^a-z])' -- \
-            'core/**/*.rs' 'workers/**/*.go' 'app/**/*.dart' \
-            ':!core/router/**' ':!docs/**' ':!tools/**' || true)
+          # Grep source files (and Cargo manifests) outside core/router for LLM SDK
+          # crate names. Provider _names_ as string literals elsewhere are fine; this
+          # targets actual SDK crate imports/dependencies.
+          sdk_crates='async-openai|openai-api-rs|anthropic-sdk|groq-sdk|cerebras-sdk|google-genai|genai|gemini-rs'
+          matches=$(git grep -nIE "$sdk_crates" -- \
+            'core/**/Cargo.toml' 'core/**/*.rs' \
+            'workers/**/go.mod' 'workers/**/*.go' \
+            'app/**/pubspec.yaml' 'app/**/*.dart' \
+            ':!core/router/**' || true)
           if [ -n "$matches" ]; then
             echo "::error::LLM SDK references outside core/router/:"
             echo "$matches"
@@ -63,14 +68,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Run latency harness (if present)
-        shell: bash
-        run: |
-          if [ -d tools/latency-harness ]; then
-            cargo run -q --manifest-path tools/latency-harness/Cargo.toml --release -- --budgets tools/budgets.toml
-          else
-            echo "::notice::latency-harness not yet implemented; skipping (tracked for M1)"
-          fi
+      - name: Run latency harness
+        run: cargo run -q --manifest-path tools/latency-harness/Cargo.toml --release -- --budgets tools/budgets.toml
 
   cost-harness:
     name: Cost harness (fitness function)
@@ -79,14 +78,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Run cost harness (if present)
-        shell: bash
-        run: |
-          if [ -d tools/cost-harness ]; then
-            cargo run -q --manifest-path tools/cost-harness/Cargo.toml --release -- --budgets tools/budgets.toml --pricing tools/provider-pricing.toml
-          else
-            echo "::notice::cost-harness not yet implemented; skipping (tracked for M1)"
-          fi
+      - name: Run cost harness
+        run: cargo run -q --manifest-path tools/cost-harness/Cargo.toml --release -- --budgets tools/budgets.toml --pricing tools/provider-pricing.toml
 
   cache-harness:
     name: Cache hit-rate harness (fitness function)

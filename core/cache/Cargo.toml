@@ -1,0 +1,20 @@
+[package]
+name = "mezaam-cache"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mezaam-proto = { path = "../proto" }
+serde = { workspace = true }
+async-trait = { workspace = true }
+parking_lot = { workspace = true }
+blake3 = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "macros", "rt-multi-thread"] }

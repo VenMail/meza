@@ -1,0 +1,23 @@
+[package]
+name = "latency-harness"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.78"
+license = "UNLICENSED"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[[bin]]
+name = "latency-harness"
+path = "src/main.rs"
+
+[dependencies]
+mezaam-proto   = { path = "../../core/proto" }
+mezaam-cache   = { path = "../../core/cache" }
+mezaam-router  = { path = "../../core/router" }
+tokio = { version = "1.38", features = ["full"] }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+toml = "0.8"
+serde = { version = "1", features = ["derive"] }
