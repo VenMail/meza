@@ -26,6 +26,7 @@ Every contributor (human or agent) **must** read these before making non-trivial
 - [`docs/08-data-model.md`](docs/08-data-model.md) — entities & schemas
 - [`docs/09-testing-strategy.md`](docs/09-testing-strategy.md) — tests & fitness functions
 - [`docs/10-non-goals.md`](docs/10-non-goals.md) — explicit non-goals
+- [`docs/11-ui-ux-brief.md`](docs/11-ui-ux-brief.md) — UI/UX design brief (2028-feel)
 - [`docs/adr/`](docs/adr/) — Architecture Decision Records
 
 ## Layout
