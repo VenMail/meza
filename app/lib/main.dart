@@ -21,6 +21,9 @@ class MezaamApp extends StatelessWidget {
         scaffoldBackgroundColor: MezaColors.surfaceVoid,
         textTheme: MezaTypography.textTheme,
       ),
+      // MezaTheme wraps the whole app so every widget picks up the
+      // time-of-day tilt and the platform reduce-motion signal.
+      builder: (context, child) => MezaTheme(child: child ?? const SizedBox()),
       home: const AppEntry(),
     );
   }

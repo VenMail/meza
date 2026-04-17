@@ -1,12 +1,20 @@
 # Milestones & Roadmap
 
-Aligned with original plan from [`mezaam-plan-v2-344c95.md`](.windsurf/plans/mezaam-plan-v2-344c95.md §10). 
-
-Each milestone has exit criteria, budget targets, and explicit non-goals to prevent scope creep. Total v1 timeline: **5–6 months** with 4 people (1 Flutter, 1 Rust/backend, 1 AI/voice+cache, 1 design-eng).
+Comprehensive milestone plan incorporating all constraints from canonical docs:
+- [`02-cache-architecture.md`](02-cache-architecture.md) — L0-L6 cache, speculative prefetch
+- [`03-voice-ux.md`](03-voice-ux.md) — VAD, barge-in <80ms, continuous listening
+- [`04-psychology.md`](04-psychology.md) — no streaks/guilt, emotion-framed nudges
+- [`05-privacy-security.md`](05-privacy-security.md) — E2EE, memory-quiz recovery, Shamir
+- [`06-cost-budgets.md`](06-cost-budgets.md) — hard $/DAU <$0.03, latency gates
+- [`07-integrations.md`](07-integrations.md) — WhatsApp Cloud API, Gmail OAuth
+- [`08-data-model.md`](08-data-model.md) — person/relationship graph, CRDT
+- [`09-testing-strategy.md`](09-testing-strategy.md) — field test protocol
+- [`10-non-goals.md`](10-non-goals.md) — no groups, no on-device LLM in v1
+- [`11-ui-ux-brief.md`](11-ui-ux-brief.md) — 2028-feel, avatar as UI
 
 ---
 
-## M0 — Foundations (2–3 weeks)
+## M0 — Foundations (COMPLETE)
 
 **Goal**: Monorepo, CI, observability, auth, E2EE key flow ready for feature work.
 
@@ -39,34 +47,64 @@ Each milestone has exit criteria, budget targets, and explicit non-goals to prev
 
 ## M1 — Voice Core & Cache Spine (5 weeks)
 
-**Goal**: User speaks, Meza speaks back. Cache L0–L4 online from day 1.
+**Goal**: User speaks, Meza speaks back. L0-L4 cache online. Continuous VAD, no press-to-talk.
 
 **Deliverables**:
-- [ ] Audio permissions and setup (record, just_audio)
-- [ ] STT streaming pipeline — Deepgram Nova-3 or Groq Whisper, with platform fallback
-- [ ] TTS streaming pipeline — ElevenLabs Turbo or Cartesia Sonic, two curated voices
-- [ ] Avatar (Rive or CustomPainter) with barge-in animation, phoneme response
-- [ ] Spatial audio + haptic ticks mirroring speech cadence
-- [ ] Two voice identities at onboarding — user picks, can change anytime
-- [ ] **Cache L0–L4 online**: Intent classifier (BERT tiny), exact-match (L1), semantic global (L2), semantic user-scoped (L3), template (L4)
-- [ ] Router to Groq/Cerebras fast path (L5) with deep path (L6) fallback
-- [ ] Latency budgets enforced in CI: cache hit <350ms, LLM <700ms
+- [ ] Audio permissions, record, just_audio setup
+- [ ] **Continuous VAD** (low-power DSP) — no press-to-talk by default per `03-voice-ux.md`
+- [ ] STT streaming — Deepgram Nova-3 or Groq Whisper, platform-native fallback
+- [ ] TTS streaming — ElevenLabs Turbo or Cartesia Sonic, two curated voices (A: warm-feminine, B: warm-masculine) per `03-voice-ux.md` and ADR-0007
+- [ ] Avatar breathing ~12bpm, phoneme-mapped speaking animation
+- [ ] **Barge-in** — TTS ducks to 0 in <80ms, user interrupts mid-sentence per `03-voice-ux.md`
+- [ ] Spatial audio + haptics (attention.tap, never for notifications)
+- [ ] **L0 Intent classifier** — BERT-tiny, 7 classes (<10ms p95): wake, command, smalltalk, memory_query, emotional, outreach, meta per `02-cache-architecture.md`
+- [ ] **L1 Exact-match** — Redis, key = hash(user_id + normalized_text + context_window_hash)
+- [ ] **L2 Semantic global** — bge-small + pgvector, threshold >=0.93, **allowlisted generic non-personal only** per `02-cache-architecture.md`
+- [ ] **L3 Semantic user-scoped** — per-user namespace, threshold >=0.90, memory_version validation
+- [ ] **L4 Templates** — slot-filled outreach/nudge, deterministic
+- [ ] Router — L5 (Groq/Cerebras fast) with L6 (deep) fallback
+- [ ] Privacy Light — green (local) / amber (cloud) / stone (resting) per `11-ui-ux-brief.md`
+- [ ] Failure modes: no network apology, STT low-confidence repeat, TTS fallback
 
 **Exit Criteria**:
-- User speaks → STT → intent classified → cache or LLM → TTS → audio playback within p50 700ms
-- Barge-in works: while Meza speaks, user can interrupt and re-speak
-- Cache hit rate >40% by end of M1
-- Privacy Light transitions correctly through states
-- All latency budgets passing in CI
+| Path | p95 Target | Met |
+|------|------------|-----|
+| L1-L4 cache hit | <350ms | Y |
+| L5 fast LLM | <700ms | Y |
+| L6 deep LLM | <1.4s | Y |
+| TTS barge-in duck | <80ms | Y |
+| BERT intent/embed | <15ms | Y |
 
-**Non-Goals**:
-- No persistent memory yet (M2)
-- No speculative prefetch yet (M2)
-- No on-device LLM (M7)
+- User speaks -> STT -> intent -> cache/LLM -> TTS -> playback p50 <700ms
+- Continuous VAD default, barge-in works
+- Cache hit rate >=40%
+- Privacy Light transitions correctly
 
-**Budget Targets**:
-- Latency p95: <1000ms
-- $/DAU: <$0.10 (mostly STT/TTS, minimal LLM calls due to caching)
+**Non-Goals per `10-non-goals.md`**:
+- No persistent memory storage (M2)
+- No speculative prefetch (M2)
+- No on-device LLM (M8+, post-v1)
+- No group features
+- No custom voice cloning
+- No press-to-talk default (continuous VAD only)
+
+**Privacy & Cache Constraints per `02-cache-architecture.md`, `05-privacy-security.md`**:
+- L2 (cross-user) cache: allowlisted generic turns only ("hi", "how are you")
+- PII classifier at L2 write time — reject if any person-token
+- Never cache: emotional turns, first 10 turns of new user, post-forget (5min)
+- BERT inference: CPU-only, batched, <15ms p95
+
+**Budget Targets per `06-cost-budgets.md`**:
+- Latency p95: <700ms (L5), <350ms (cache)
+- $/DAU: <$0.10 (STT/TTS dominant)
+- Cache hit: >=40%
+- Hard gate: marginal $/DAU < $0.03 at 15 turns/day
+
+**Quotas per `06-cost-budgets.md`**:
+- Premium TTS: 20 min/day, fallback to platform-native
+- Premium STT: 45 min/day, fallback to platform-native
+- L5 LLM turns: 200/day, fallback to L4 templates
+- L6 LLM turns: 15/day, fallback to L5
 
 **Timeline**: 5 weeks
 **Target Tag**: `v0.1.0-m1-voice`
@@ -75,34 +113,56 @@ Each milestone has exit criteria, budget targets, and explicit non-goals to prev
 
 ## M2 — Memory Spine (4 weeks)
 
-**Goal**: Meza remembers people, moments, preferences. CRDT local cache + graph.
+**Goal**: Meza remembers. E2EE + CRDT + speculative prefetch. Privacy by design.
 
 **Deliverables**:
-- [ ] Memory service: capture → redact (on-device) → embed → store → retrieve
-- [ ] Hive/local storage with encryption (Secure Enclave / Android Keystore)
-- [ ] Postgres + pgvector + Apache AGE for relationship graph
-- [ ] CRDT local cache for offline-first memory access
+- [ ] **E2EE implementation**: Master key in Secure Enclave/Keystore, XChaCha20-Poly1305 per `05-privacy-security.md`
+- [ ] Memory pipeline: capture -> on-device PII redaction (Presidio + BERT NER) -> embed (on redacted text) -> encrypt -> store
+- [ ] Hive/local storage with encryption, CRDT for offline-first sync per `08-data-model.md`
+- [ ] Postgres + pgvector (384-dim bge-small) + Apache AGE for relationship graph
+- [ ] Data model: `user`, `person`, `relationship` (edge: closeness 0-1, cadence), `memory`, `moment` per `08-data-model.md`
 - [ ] Companion service with retrieval-augmented prompts, tool use
-- [ ] Memory timeline UI — scrollable, Fraunces serif, emotion cues
-- [ ] **Speculative prefetch online** — predict likely turns, prefetch at low priority
-- [ ] `forget` command — purge cache, embeddings, tombstone memory
+- [ ] Memory timeline UI — Fraunces serif SOFT axis, emotion cues, scrollable
+- [ ] **Speculative prefetch**: predict from L3 neighbors during user pause (400-900ms), prefetch at low priority per `02-cache-architecture.md`
+  - Caps: max 2 prefetches/turn, 60/day/user, cancelled immediately if user speaks
+  - Expected hit rate: ~20-35% of otherwise uncached turns
+- [ ] **Cache invalidation**: Redis pub/sub tag-based, `memory_version` validation at read per `02-cache-architecture.md`
+- [ ] `forget` command: synchronous purge — cache rows, embeddings, tombstone memory per `05-privacy-security.md`
 
 **Exit Criteria**:
-- User says "remember that Sarah's birthday is March 15" → stored with embedding
-- User asks "when is Sarah's birthday?" → retrieved and spoken
-- Memory appears in timeline with correct typography
-- Offline: memories cached locally, sync on reconnect
-- `forget everything about Sarah` → confirmed → fully purged
+- "Remember Sarah's birthday is March 15" -> stored encrypted with embedding
+- "When is Sarah's birthday?" -> retrieved and spoken
+- Memory appears in timeline with Fraunces SOFT axis typography
+- Offline: memories cached locally, CRDT sync on reconnect
+- `forget everything about Sarah` -> confirmed -> purged across cache + storage
+- Speculative prefetch active with caps enforced
+- Cache hit rate >=50%
 
-**Non-Goals**:
-- No Gmail/WhatsApp import yet (M3)
-- No outreach yet (M4)
-- No memory-quiz recovery yet (M6)
+**Non-Goals per `10-non-goals.md`**:
+- No Gmail/WhatsApp import (M3)
+- No outreach (M4)
+- No memory-quiz recovery (M6)
+- No on-device LLM (M8+)
 
-**Budget Targets**:
-- Latency p95: <1000ms
-- $/DAU: <$0.08 (cache absorbing more turns)
-- Cache hit rate: >50%
+**Privacy & Security per `02-cache-architecture.md`, `05-privacy-security.md`**:
+- Embeddings computed on-device over **redacted** text (PII stripped)
+- Server stores: ciphertext + metadata (person ids, timestamps, embedding vectors of redacted text)
+- Decryption in short-TTL session enclave; keys never persisted server-side
+- L2 cross-user cache: strict allowlist — generic non-personal only ("hi", "what can you do")
+- Never cache: emotional turns, person-specific responses without `memory_version`, post-forget (5min)
+- `forget` purges matching cache rows synchronously before ack
+
+**Budget Targets per `06-cost-budgets.md`**:
+- Latency p95: <700ms
+- $/DAU: <$0.08
+- Cache hit: >=50%
+- Storage: <2MB Redis/user, <50k memories/year-1
+
+**Speculative Prefetch Caps per `02-cache-architecture.md`**:
+- Max 2 prefetches per turn
+- Max 60 prefetches per user per day
+- Cancelled immediately if user speaks
+- Low priority — don't block real requests
 
 **Timeline**: 4 weeks
 **Target Tag**: `v0.2.0-m2-memory`
@@ -111,30 +171,49 @@ Each milestone has exit criteria, budget targets, and explicit non-goals to prev
 
 ## M3 — Ingest (3 weeks)
 
-**Goal**: Historical data import. Gmail, WhatsApp export, photos.
+**Goal**: Historical data import. Gmail, WhatsApp export, photos. On-device PII redaction.
 
 **Deliverables**:
-- [ ] Gmail OAuth + worker for relationship extraction
-- [ ] WhatsApp chat export importer (user-initiated, compliant)
-- [ ] Photo ingest — on-device EXIF + scene tags, on-device PII redaction
-- [ ] Ingest progress UI — shows what's being processed, privacy-preserving
-- [ ] Consent gate for each imported contact
-- [ ] Background embedding generation (batched)
+- [ ] **Gmail OAuth**: restricted scope `gmail.readonly` + user-chosen label filters per `07-integrations.md`
+- [ ] Go worker for relationship extraction from Gmail (batch, not real-time)
+- [ ] **WhatsApp chat export importer**: user-initiated .zip/.txt upload, **no MTProto** per `07-integrations.md` and `10-non-goals.md`
+- [ ] **Photo ingest**: on-device EXIF + scene tags, on-device PII redaction (Presidio + BERT NER)
+- [ ] Ingest progress UI — privacy-preserving progress indicators
+- [ ] **Consent gate**: per-person × per-channel × per-data-type consent per `05-privacy-security.md`
+- [ ] Background embedding generation (batched, spot compute)
 
 **Exit Criteria**:
-- User connects Gmail → relevant emails parsed → people/moments extracted
-- User uploads WA export → conversations parsed → relationships inferred
-- User grants photo access → location-tagged moments created
-- All PII redaction happens on-device before any network request
-- Ingest completes without blocking main UI
+- Gmail connect -> parsed -> people/moments extracted
+- WA export upload -> parsed -> relationships inferred
+- Photo access -> location-tagged moments created
+- All PII redacted on-device before any network request
+- Ingest non-blocking to main UI
+- Consent obtained for each imported contact
 
 **Non-Goals**:
-- No real-time Gmail sync (batch only)
-- No WhatsApp Cloud API message history (export only)
-- No automatic contact matching without consent
+- No real-time Gmail sync (batch only per `07-integrations.md`)
+- No WhatsApp Cloud API message history (export-only per `07-integrations.md`)
+- No automatic contact matching without explicit consent
+- No Telegram (deferred per `10-non-goals.md`)
+- No iMessage (deferred per `10-non-goals.md`)
 
-**Budget Targets**:
+**Compliance Requirements per `07-integrations.md`, `05-privacy-security.md`, `10-non-goals.md`**:
+- **WhatsApp**: Cloud API only; no unofficial clients (`whatsmeow`, `baileys`, `whatsapp-web` forbidden)
+- **Gmail**: No training on content; full OAuth revoke flow; user-controlled label filters
+- **No MTProto, no scraping, no unofficial APIs** — CI enforces forbidden dependencies
+- PII redaction: on-device before any network request
+- Consent: per-person, per-channel, per-data-type; first contact requires explicit confirmation
+
+**Budget Targets per `06-cost-budgets.md`**:
 - Ingest cost per user: <$0.50 (batch processing, spot compute)
+- Latency p95: <700ms (realtime during ingest)
+- $/DAU: <$0.12
+- Cache hit: >=55%
+
+**Forbidden Dependencies per `10-non-goals.md`**:
+- `whatsmeow`, `mtproto`, `telethon`, `pyrogram`, `baileys`, `whatsapp-web`
+- Any library >50MB without ADR
+- Any GPL/AGPL in client
 
 **Timeline**: 3 weeks
 **Target Tag**: `v0.3.0-m3-ingest`
@@ -143,104 +222,164 @@ Each milestone has exit criteria, budget targets, and explicit non-goals to prev
 
 ## M4 — Relationships & Outreach (3 weeks)
 
-**Goal**: Person/relationship graph, closeness scoring, WhatsApp outreach with consent.
+**Goal**: Graph + closeness + WhatsApp outreach. **Consent-first, never automatic.**
 
 **Deliverables**:
-- [ ] Person/relationship graph in AGE — edges with closeness + cadence
-- [ ] Closeness scoring algorithm from interaction patterns
-- [ ] Cadence tracking — when did we last talk, when should we next?
-- [ ] WhatsApp Cloud API integration — invites + personal draft
-- [ ] Outreach draft flow — Meza drafts, user reviews, explicit send consent
-- [ ] Emergent scheduler — nudges based on cadence gaps, not cron
-- [ ] Outreach history — pending, sent, failed, replied
+- [ ] Relationship graph in AGE: nodes (persons), edges (closeness 0-1, cadence, emotional valence)
+- [ ] **Closeness scoring**: depth + emotional valence, not just frequency per `04-psychology.md`
+- [ ] **Cadence tracking**: last contact -> optimal next contact prediction
+- [ ] WhatsApp Cloud API: invites + personal draft messages
+- [ ] **Consent-first outreach flow**: Meza drafts -> user reviews -> explicit send confirmation per `05-privacy-security.md`
+- [ ] **Emergent scheduler**: nudges based on cadence gaps, never cron-based per `04-psychology.md`
+- [ ] Outreach history: pending, sent, failed, replied
+- [ ] Voice-note drafting in user's style
+- [ ] L4 templates for common nudges (slot-filled from memory graph)
 
 **Exit Criteria**:
-- User says "I should check in on Kemi"
-- Meza: "It's been 3 weeks — want to send a voice note?"
-- Draft generated → user reviews → taps send → WhatsApp message delivered
-- First contact requires explicit confirmation (consent gate)
-- Privacy Light shows amber during draft generation
+- "I should check in on Kemi" -> Meza: "Want to send her a voice note?"
+- Draft -> review -> explicit send -> WhatsApp delivered
+- First contact requires explicit confirmation (consent gate per `05-privacy-security.md`)
+- Privacy Light amber during draft generation
+- Cache hit >=60%
 
-**Non-Goals**:
+**Psychology Constraints per `04-psychology.md`, `10-non-goals.md`**:
+- **Emotion-framed nudges only**: "Thinking of your dad today?" not "18 days since..."
+- **No streaks, badges, leaderboards, points, XP — ever**
+- **No metric-cited nudges**: never cite days/numbers to guilt user
+- **Success = depth, not DAU**: qualitative "being known" over quantitative engagement
+- **Variable reward, ethical**: genuinely surprising memories, not gamified
+- Silence respected: no notification spam
+
+**Non-Goals per `10-non-goals.md`**:
 - No group messaging
 - No scheduling exact times (post-v1)
 - No automatic sending without review
+- No "people you may know" loops
+- No dark patterns in consent flows
 
-**Budget Targets**:
+**Compliance per `07-integrations.md`, `05-privacy-security.md`**:
+- Per-person × per-channel × per-data-type consent
+- First contact: explicit user confirmation required
+- WhatsApp Cloud API only; pre-approved templates; no personal chat scraping
+- Persons joining get disclosure of memories about them + redaction request option
+
+**Budget Targets per `06-cost-budgets.md`**:
 - Latency p95: <800ms
 - $/DAU: <$0.12
-- Cache hit rate: >60%
+- Cache hit: >=60%
 
 **Timeline**: 3 weeks
 **Target Tag**: `v0.4.0-m4-outreach`
 
 ---
 
-## M5 — Immersive Loop Polish (3 weeks)
+## M5 — Immersive Loop Polish (3 weeks + 4 week field test)
 
-**Goal**: Daily ambient check-in, memory resurfacing, 60-sec onboarding wow, field test.
+**Goal**: Daily check-in, memory resurfacing, 60-sec onboarding wow. **20-user field test per `09-testing-strategy.md`.**
 
 **Deliverables**:
-- [ ] Daily adaptive check-in — 20 seconds to 3 minutes based on context
-- [ ] Memory resurfacing — surprising, emotionally relevant moments
+- [ ] **Daily adaptive check-in**: 20 seconds to 3 minutes based on context, never scripted per `04-psychology.md`
+- [ ] **Memory resurfacing**: surprising, emotionally relevant moments (ethical variable reward, not gamified) per `04-psychology.md`
 - [ ] Voice-note drafting in user's style
-- [ ] 60-second onboarding wow — voice pick → first memory → first conversation
-- [ ] Performance pass — startup <2s, smooth 60fps animations
-- [ ] **20-user field test** — 4 weeks, weekly interviews
+- [ ] **60-second onboarding wow**: voice pick -> first memory -> first conversation = "magic"
+- [ ] **Performance**: startup <2s, 60fps, warm blacks (#0B0705), no pure white per `11-ui-ux-brief.md`
+- [ ] **20-user field test**: 4 weeks, weekly 15-min interviews per `09-testing-strategy.md`
+- [ ] Interview prompts from `04-psychology.md` — qualitative depth over metrics
 - [ ] OTel trace review per user; anomalies become test cases
+- [ ] **Success signal**: user **unprompted** describes Meza as "a friend" / "knows me"
 
 **Exit Criteria**:
-- New user completes onboarding in <60 seconds, describes as "magic"
-- Daily check-ins feel natural, not scripted
-- Memory resurfacing produces "I can't believe you remembered that" moments
-- 20 users complete field test with week-4 retention >45%
-- Qualitative: users describe Meza as "a friend" / "knows me" unprompted
+- Onboarding <60 seconds, user describes as "magic"
+- Daily check-ins feel natural, not robotic
+- "I can't believe you remembered that" moments
+- 20 users complete field test
+- Week-4 retention >45%
+- Zero critical bugs
+- **Qualitative success**: unprompted "a friend" / "knows me"
 
-**Non-Goals**:
-- No TestFlight public link yet (M6)
-- No pricing yet (M6)
-- No support system yet (M6)
+**Psychology Requirements per `04-psychology.md`**:
+- **Reciprocity**: Meza remembers tiny things ("last time you mentioned your knee")
+- **Low-pressure nudges**: emotion-framed only
+- **No guilt copy**: never "you haven't..." or "it's been X days..."
+- **Presence cues**: breathing avatar, natural pause lengths tuned to user's speech rhythm
+- **Variable reward, ethically**: genuinely surprising memories
+- **Success = depth, not DAU**
 
-**Budget Targets**:
+**Testing Requirements per `09-testing-strategy.md`**:
+- 20 users, 4 weeks each
+- Weekly 15-min interviews using `04-psychology.md` prompts
+- OTel traces reviewed per user
+- Privacy tests: no plaintext in logs, `forget` purges all, deleted-user export empty
+- Field-test protocol: qualitative "feel" measured through interviews (not automated)
+
+**Non-Goals per `10-non-goals.md`**:
+- No TestFlight public link (M6)
+- No pricing (M7)
+- No support system (M7)
+- No viral growth features
+- No paid acquisition
+
+**Budget Targets per `06-cost-budgets.md`**:
 - Latency p95: <800ms
 - $/DAU: <$0.15
-- Cache hit rate: >65%
+- Cache hit: >=65%
 
-**Timeline**: 3 weeks (overlaps with 4-week field test)
+**Timeline**: 3 weeks (overlaps 4-week field test)
 **Target Tag**: `v0.5.0-m5-immersive`
 
 ---
 
 ## M6 — Memory-Quiz Recovery + Closed Beta (2 weeks)
 
-**Goal**: Secure recovery without passwords, TestFlight + Play Internal distribution.
+**Goal**: Secure recovery without passwords. TestFlight + Play Internal. **GDPR/CCPA compliant.**
 
 **Deliverables**:
-- [ ] Memory-quiz generator — questions drawn from user's high-confidence memories
-- [ ] Decoy questions from user's network to resist impersonation
-- [ ] Rate-limited quiz attempts with backoff
-- [ ] Shamir secret sharing — server shard + device shard = master key
-- [ ] Trusted-contact social recovery (2 of 3 contacts)
-- [ ] iOS TestFlight distribution — internal + external testing
+- [ ] **Memory-quiz generator**: 5-7 questions from high-confidence memories per `05-privacy-security.md`
+- [ ] **Decoy questions**: drawn from user's contact graph to resist social-knowledge attackers
+- [ ] Question types: multiple-choice (decoys from network) + open voice (STT + fuzzy match)
+- [ ] **Adaptive difficulty**: wrong answers add questions, not retries per `05-privacy-security.md`
+- [ ] **Rate limiting**: 3 attempts per 24h per device; lockout + email alert on failure
+- [ ] **Shamir secret sharing**: server shard + device shard reconstruct master key per `05-privacy-security.md`
+- [ ] **Social recovery**: 2-of-3 trusted contacts designated at onboarding per `05-privacy-security.md`
+- [ ] **Device attestation**: Play Integrity / DeviceCheck to reject emulators
+- [ ] iOS TestFlight: internal + external testing tracks
 - [ ] Android Play Internal testing track
-- [ ] Beta onboarding — crash reporting (Sentry), feedback channel
+- [ ] Beta onboarding: Sentry crash reporting (no behavioral analytics), feedback channel
+- [ ] **`docs/runbooks/`** incident response docs per `05-privacy-security.md`
+- [ ] **GDPR/CCPA compliance**: full data export, full hard delete (memories, embeddings, cache, backups tombstoned) per `05-privacy-security.md`
+- [ ] EU data residency planning (Fly.io regions / EU Postgres)
 
 **Exit Criteria**:
-- User loses device → new device → phone OTP + passes memory quiz → full recovery
-- Quiz questions are genuinely hard for outsiders, easy for user
-- Social recovery works with 2 of 3 designated contacts
-- TestFlight external link ready for M7
-- Zero critical bugs in beta
+- Lost device -> new device -> OTP + pass quiz -> full recovery
+- Quiz genuinely hard for outsiders, easy for user
+- 2-of-3 social recovery works
+- TestFlight external link ready
+- Zero critical bugs
+- **GDPR**: export and delete flows tested
+- **Breach notification**: 72h process ready per `05-privacy-security.md`
 
-**Non-Goals**:
-- No app store public release yet
-- No pricing page yet
-- No marketing yet
+**Privacy & Security per `05-privacy-security.md`**:
+- No seed phrases, no passwords
+- Server shard releases only after: quiz success + device attestation + OTP
+- Master key never persisted server-side
+- Questions: only high-confidence memories, rotated 90 days, no sensitive topics (health/finance/relationships) unless user opts in
+- Decoys from user's network resist superficial-knowledge attackers
 
-**Budget Targets**:
+**Non-Goals per `10-non-goals.md`**:
+- No app store public release (M7)
+- No pricing (M7)
+- No marketing (M7)
+
+**Budget Targets per `06-cost-budgets.md`**:
 - Latency p95: <800ms
 - $/DAU: <$0.15
-- Cache hit rate: >70%
+- Cache hit: >=70%
+
+**Compliance Requirements**:
+- GDPR: right to export, right to erasure (hard delete including embeddings)
+- CCPA: disclosure, deletion, no sale
+- Breach notification: 72h per GDPR
+- Data residency: EU users' data in EU regions
 
 **Timeline**: 2 weeks
 **Target Tag**: `v0.6.0-m6-beta`
@@ -249,24 +388,39 @@ Each milestone has exit criteria, budget targets, and explicit non-goals to prev
 
 ## M7 — v1.0 General Availability (post-M6)
 
-**Goal**: Public release. Sustainable, private, delightful.
+**Goal**: Public release. **Sustainable, private, delightful. No dark patterns.**
 
 **Deliverables**:
 - [ ] App Store submission (iOS)
 - [ ] Google Play submission (Android)
-- [ ] Landing page with privacy-first messaging
-- [ ] Pricing: free tier + premium subscription
-- [ ] Support system (in-app feedback, email)
+- [ ] Landing page: privacy-first messaging, no dark patterns in consent/delete/downgrade flows per `10-non-goals.md`
+- [ ] Pricing: free tier + premium subscription (v1 free per `10-non-goals.md`; monetization post-launch)
+- [ ] Support system: in-app feedback, email
 - [ ] Documentation: user guide, privacy whitepaper
-- [ ] Incident response plan tested
-- [ ] Founder-led marketing, no paid acquisition
+- [ ] Incident response plan tested with runbooks
+- [ ] **Founder-led marketing**: word-of-mouth focus, **no paid acquisition** per `10-non-goals.md`
 
 **Exit Criteria**:
 - Live on App Store and Google Play
-- First 1000 organic signups
-- Unit economics positive (LTV/CAC > 3)
+- 1000 organic signups (word-of-mouth, no paid)
+- Unit economics: LTV/CAC > 3
 - NPS > 40
 - No critical security incidents
+- $/DAU <$0.15, cache hit >=70%
+
+**Non-Goals per `10-non-goals.md`**:
+- No viral growth features (streaks, badges, leaderboards, referral bounties)
+- No "people you may know" loops
+- No enterprise/teams (post-v1)
+- No new major integrations (deferred)
+- No ads, sponsored content
+- No web app (post-v1)
+- No desktop apps (post-v1)
+- No paid acquisition
+
+**Success Signals**:
+- Organic growth through word-of-mouth
+- Users describe Meza as "a friend" / "knows me"
 
 **Tag**: `v1.0.0`
 

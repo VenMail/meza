@@ -1,24 +1,36 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+
 import '../design/tokens.dart';
 import '../privacy/privacy_light.dart';
 import 'avatar_field.dart';
+import 'caption_surface.dart';
 
 /// The Companion View — the one root surface of Mezaam.
 ///
 /// No tabs. No navigation. One surface with moods that transform in place.
-///
-/// Moods: Listening / Speaking / Quiet
+/// Moods: Listening / Speaking / Quiet (+ internal Idle / Remembering).
 ///
 /// See docs/11-ui-ux-brief.md §4.
 class CompanionView extends StatefulWidget {
   final VoicePalette voicePalette;
   final ValueChanged<String>? onTextSubmit;
 
+  /// Initial privacy state. Real wiring comes from the telemetry stream
+  /// once the gateway lands; defaults to "just between us" for local-only
+  /// development builds.
+  final PrivacyLightState initialPrivacy;
+
+  /// Optional caption stream. If null, Companion View stays silent — per
+  /// principle #2 an empty screen with a breathing orb is still *present*.
+  final List<CaptionLine>? captions;
+
   const CompanionView({
     super.key,
     required this.voicePalette,
     this.onTextSubmit,
+    this.initialPrivacy = PrivacyLightState.justBetweenUs,
+    this.captions,
   });
 
   @override
@@ -47,17 +59,17 @@ class _CompanionViewState extends State<CompanionView> {
       body: SafeArea(
         child: Stack(
           children: [
-            // Privacy Light — top-left, always visible
+            // Privacy Light — top-left, always visible.
             Positioned(
               top: 16,
               left: 20,
               child: PrivacyLight(
-                state: PrivacyLightState.justBetweenUs,
-                onTap: () => _showPrivacyDetail(context),
+                state: widget.initialPrivacy,
+                onTap: () => _showPrivacyDetail(context, widget.initialPrivacy),
               ),
             ),
 
-            // Center: Avatar Field
+            // Center: Avatar Field.
             Center(
               child: AvatarField(
                 palette: widget.voicePalette,
@@ -67,15 +79,28 @@ class _CompanionViewState extends State<CompanionView> {
               ),
             ),
 
-            // Bottom: Mood controls (dev/temporary — for testing)
+            // Captions live just below the orb. Silence is still a state —
+            // the surface renders nothing when there are no lines.
             Positioned(
-              bottom: 40,
-              left: 0,
-              right: 0,
-              child: _buildMoodControls(),
+              left: 24,
+              right: 24,
+              bottom: kDebugMode ? 120 : 48,
+              child: Center(
+                child: CaptionSurface(lines: widget.captions),
+              ),
             ),
 
-            // Text input overlay (accessibility fallback)
+            // Dev-only mood controls. Gated behind kDebugMode so release
+            // builds ship a clean, chrome-free surface.
+            if (kDebugMode)
+              Positioned(
+                bottom: 40,
+                left: 0,
+                right: 0,
+                child: _buildMoodControls(),
+              ),
+
+            // Text input overlay (accessibility fallback, §15).
             if (_showTextInput) _buildTextInputOverlay(),
           ],
         ),
@@ -102,7 +127,8 @@ class _CompanionViewState extends State<CompanionView> {
       child: TextButton(
         onPressed: () => _setMood(state),
         style: TextButton.styleFrom(
-          foregroundColor: isActive ? MezaColors.accentEmber : MezaColors.inkMuted,
+          foregroundColor:
+              isActive ? MezaColors.accentEmber : MezaColors.inkMuted,
           backgroundColor: isActive ? MezaColors.surfaceRaised : null,
         ),
         child: Text(label),
@@ -192,13 +218,11 @@ class _CompanionViewState extends State<CompanionView> {
     setState(() => _showTextInput = !_showTextInput);
   }
 
-  void _showPrivacyDetail(BuildContext context) {
+  void _showPrivacyDetail(BuildContext context, PrivacyLightState state) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (context) => PrivacyDetail(
-        state: PrivacyLightState.justBetweenUs,
-      ),
+      builder: (context) => PrivacyDetail(state: state),
     );
   }
 }
