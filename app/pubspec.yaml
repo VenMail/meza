@@ -1,0 +1,74 @@
+name: mezaam
+description: Mezaam - Your voice companion for the people you love.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.22.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.19.0
+  
+  # State management
+  flutter_riverpod: ^2.5.1
+  riverpod_annotation: ^2.3.5
+  
+  # Audio / Voice
+  just_audio: ^0.9.39
+  record: ^5.1.2
+  
+  # Network
+  dio: ^5.5.0+1
+  
+  # Storage
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+  
+  # Crypto / Security
+  encrypt: ^5.0.3
+  
+  # UI / Motion
+  flutter_animate: ^4.5.0
+  
+  # Platform services
+  path_provider: ^2.1.3
+  permission_handler: ^11.3.1
+  device_info_plus: ^10.1.0
+  
+  # Observability
+  sentry_flutter: ^8.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  build_runner: ^2.4.11
+  riverpod_generator: ^2.4.3
+  custom_lint: ^0.6.4
+  riverpod_lint: ^2.3.10
+
+flutter:
+  uses-material-design: false
+  
+  fonts:
+    # Primary ambient sans - Hanken Grotesk (OFL)
+    - family: HankenGrotesk
+      fonts:
+        - asset: assets/fonts/HankenGrotesk-VariableFont_wght.ttf
+        - asset: assets/fonts/HankenGrotesk-Italic-VariableFont_wght.ttf
+          style: italic
+    
+    # Memory serif - Fraunces (OFL) with SOFT and WONK axes
+    - family: Fraunces
+      fonts:
+        - asset: assets/fonts/Fraunces-VariableFont_SOFT,WONK,wght.ttf
+        - asset: assets/fonts/Fraunces-Italic-VariableFont_SOFT,WONK,wght.ttf
+          style: italic
+  
+  assets:
+    - assets/sounds/
