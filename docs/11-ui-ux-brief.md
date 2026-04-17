@@ -134,17 +134,30 @@ Users can switch later via **Settings as Sentences** ("Meza, switch voice"). We 
 
 ## 7. Typography system
 
-Two families only — less decision fatigue, more coherence.
+Two families only — less decision fatigue, more coherence. We avoid the over-saturated defaults (Inter, SF Pro, Helvetica Now, Söhne, Geist) and pick a pair we can grow *with* the brand.
 
-- **Primary ambient** — a warm geometric sans such as *Söhne*, *Inter Display*, or Apple's SF Pro Rounded. Used for controls, captions, short labels.
-- **Memory serif** — a humanist serif such as *Source Serif 4*, *New York* (iOS), or *Tiempos*. Used for memory content, quotes, and anything that should feel like a letter rather than a notification.
+### Recommendation: **Hanken Grotesk** + **Fraunces**
 
-Rules:
+| Family | Role | Why this one |
+|---|---|---|
+| **Hanken Grotesk** | ambient UI — controls, captions, short labels | Humanist grotesque with soft terminals. Warmer than Inter, quieter than DM Sans. Variable weight/width. OFL. Still under-saturated in consumer apps — room to own it. |
+| **Fraunces** | memory content, quotes, considered sentences | Variable serif with rare **SOFT** and **WONK** axes, plus optical sizing. Engineered for editorial warmth. Turns a memory into a letter rather than a database row. OFL. |
+
+Both ship under the **SIL Open Font License**; we embed them directly in the Flutter bundle so we are identical on iOS and Android. Both support variable weight — critical for our once-per-sentence speaker-weight shift without loading extra files.
+
+### Clean alternative: **Figtree** + **Newsreader**
+Figtree is a restrained geometric sans; Newsreader is literally designed for long-form reading with optical-size variation. Pick this pair if field-testing shows Fraunces feels too expressive for neutral copy.
+
+### "We could own it" alternative: **General Sans** + **Literata**
+General Sans (Fontshare, free commercial) + Literata (Google Play Books, OFL). Lower ubiquity than the Google-fonts regulars; pairs feel earned rather than picked.
+
+### Rules (apply to whichever pair ships)
 - Body text is set **large** (18–20pt) with generous line-height (1.5–1.6).
 - Text measures max ~52 characters per line, always.
-- Variable-weight is used sparingly: Meza's sentences render 1 weight softer when Meza is speaking; the user's captions render 1 weight firmer. Applied once per sentence, not per word.
+- Variable weight is used sparingly: Meza's sentences render 1 weight *softer* when Meza is speaking; the user's captions render 1 weight *firmer*. Applied once per sentence, not per word.
 - Numerals use tabular figures so time and counts don't jitter.
 - No all-caps. Ever. (Except the brand wordmark.)
+- Fraunces (or the chosen serif) uses optical sizing when available — smaller sizes firm up; larger sizes open up.
 
 ---
 
@@ -188,11 +201,19 @@ Legal / account / export / delete live at the bottom, in the ambient sans, at co
 
 A single green/amber/stone dot in the top-left of the Companion View, always visible, wired to **actual** telemetry.
 
-- **Green** — no user content has left the device in the current session.
-- **Amber** — a specific turn was sent to the cloud (e.g., L5 LLM call). Tap to see what and why.
-- **Stone** — offline / disabled.
+We show the **meaning**, not the **metric**. Like Apple Health showing "time in daylight" instead of UV exposure numbers, the Privacy Light surfaces what the user emotionally cares about — *is this just between us?* — never what an engineer would log.
 
-The light is never decorative. It reflects exactly what happened. If we ever want to send something extra to the cloud, the light changes **before** the send, not after. Break the pattern where every app claims privacy; prove it in the pixel.
+| State | User-facing phrase | What it means technically |
+|---|---|---|
+| **Green** | "Just between us." | No user content has been sent off-device in this session. |
+| **Amber** | "I asked for a hand with that." | One or more turns this session went to a cloud model (L5/L6). Tap to read a plain-language note about which turn and why — never byte counts or JSON. |
+| **Stone** | "Resting." | Offline or intentionally disabled. |
+
+The light is never decorative. It reflects exactly what happened. If we ever want to send something extra to the cloud, the light changes **before** the send, not after.
+
+**What the tap reveals:** one sentence, Meza's voice. Example — "I asked a language model to help me say that more warmly. Nothing about the people in your life was sent." Not a log. Not a counter. A letter.
+
+Break the pattern where every app claims privacy; prove it in the pixel, in the user's language.
 
 ---
 
@@ -358,9 +379,13 @@ Not in this slice: Memory Wander, Settings as Sentences in full, Live Activity. 
 
 ## 20. Open questions (resolve before implementation)
 
-- Exact font licensing for production — Söhne is non-free; Inter Display is free; SF Pro is iOS-only. Need a pair that works on both platforms and has a matching serif.
-- Shader-driven avatar on low-end Android: fallback to a simpler layered gradient when GPU tier is insufficient.
-- How aggressive the time-of-day tilt should be without feeling manipulative.
-- Whether the Privacy Light should include an exact "bytes sent in last 60s" tooltip (engineer instinct: yes; anti-anxiety instinct: maybe).
+- **Shader-driven avatar on low-end Android.** Fallback to a simpler layered-gradient painter when GPU tier is insufficient — threshold and detection strategy TBD.
+- **Time-of-day tilt aggressiveness.** Where does adaptive become manipulative? A/B the tilt ±0% / ±8% / ±15% with users who care about circadian-aware apps vs. users who find them intrusive.
+- **Optical-sizing strategy for Fraunces.** Do we expose the SOFT / WONK axes programmatically (e.g., softer when Meza is remembering) or lock them to a single value per surface?
+- **Caption-on-by-default window.** Brief says 30 days — validate with early users. Some will want captions forever; some will want them off immediately after onboarding.
 
-These resolve via ADRs as implementation begins.
+### Resolved
+- ~~Font pair~~ → **Hanken Grotesk + Fraunces** (see §7). Clean alternative (Figtree + Newsreader) and "own-it" alternative (General Sans + Literata) kept as fallbacks.
+- ~~Byte-count tooltip on Privacy Light~~ → **rejected.** We show meaning, not metrics (see §10). Mezaam is about evolving human communication; byte counts belong in a developer console, not a companion's face.
+
+Other open questions resolve via ADRs as implementation begins.
