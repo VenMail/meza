@@ -98,6 +98,7 @@ mod tests {
                 output: 5,
             }),
             provider: Some("mock".into()),
+            memory_version: None,
         }
     }
 

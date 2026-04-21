@@ -13,14 +13,14 @@
 
 pub mod intent; // L0
 pub mod l1_exact; // L1
-pub mod l2_global; // L2 (trait + stub)
-pub mod l3_user; // L3 (trait + stub)
+pub mod l2_global; // L2
+pub mod l3_user; // L3
 pub mod templates; // L4
 
 pub use intent::{IntentClassifier, RuleBasedClassifier};
 pub use l1_exact::{InMemoryExactCache, L1ExactCache};
-pub use l2_global::{L2GlobalCache, NoopL2};
-pub use l3_user::{L3UserCache, NoopL3};
+pub use l2_global::{InMemoryL2Cache, L2Entry, L2GlobalCache, L2WriteError, NoopL2};
+pub use l3_user::{InMemoryL3Cache, L3Entry, L3UserCache, NoopL3};
 pub use templates::{L4Templates, StaticTemplates, TemplateMatch};
 
 use mezaam_proto::{LayerHit, TurnResponse};

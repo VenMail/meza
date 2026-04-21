@@ -1,0 +1,22 @@
+[package]
+name = "mezaam-proactive"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+mezaam-proto = { path = "../proto" }
+mezaam-mailmap = { path = "../mailmap" }
+mezaam-growth = { path = "../growth" }
+
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt", "macros"] }

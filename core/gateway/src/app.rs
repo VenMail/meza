@@ -1,4 +1,9 @@
 //! Axum app wiring.
+//!
+//! The gateway is the HTTP front for the M2 memory spine, M4
+//! relationships + outreach engines, and the single-turn companion
+//! dispatcher. Every handler is Json-in / Json-out; streaming endpoints
+//! (WSS/WebRTC audio) land later in M1's voice slice.
 
 use std::sync::Arc;
 
@@ -6,18 +11,371 @@ use axum::{
     routing::{get, post},
     Router as AxumRouter,
 };
+use mezaam_companion::{Companion, ResurfacingState};
+use mezaam_growth::engine::GrowthLlm;
+use mezaam_growth::persona::WikipediaClient;
+use mezaam_memory::MemoryStore;
+use mezaam_proactive::engine::ProactiveLlm;
+use mezaam_outreach::OutreachEngine;
+use mezaam_recovery::{AttemptLedger, SocialRecoveryFlow, TrusteeStore};
+use mezaam_relationships::{EmergentScheduler, InteractionSource};
 use mezaam_router::Router;
 
-use crate::{health, turn};
+use crate::{
+    briefings, digest, growth, health, imap, mail_ingest, mailmap, m5, memory, notification,
+    oauth_google, outreach, recovery, relationships, search, soul, triage, turn,
+};
 
+/// Shared handler state. All handles are `Arc`-cheap to clone; the app
+/// router clones them once per request.
 #[derive(Clone)]
 pub struct AppState {
     pub router: Arc<Router>,
+    pub memory: Arc<dyn MemoryStore>,
+    pub companion: Arc<Companion>,
+    pub outreach: OutreachEngine,
+    pub scheduler: EmergentScheduler,
+    pub interactions: Arc<dyn InteractionSource>,
+    pub resurfacing: ResurfacingState,
+    pub attempts: Arc<dyn AttemptLedger>,
+    pub trustees: Arc<dyn TrusteeStore>,
+    pub social: SocialRecoveryFlow,
+    /// Growth engine dependencies (LLM + public persona lookup).
+    pub growth_llm: Arc<dyn GrowthLlm>,
+    pub wikipedia: Arc<dyn WikipediaClient>,
+    /// Proactive reasoning engine LLM (may share the same underlying provider).
+    pub proactive_llm: Arc<dyn ProactiveLlm>,
+    /// IMAP auto-detection resolver (shared, pooled HTTP + DNS clients).
+    pub imap: imap::ImapState,
+    /// Google OAuth proxy — mezaam.com holds the client_secret.
+    pub oauth_google: oauth_google::OauthGoogleState,
+    /// Stateless mail-ingest endpoint (direct-Gmail path, no Venmail).
+    pub mail_ingest: mail_ingest::MailIngestState,
+    /// Voice-first triage classifier (sender × relationship × rules).
+    pub triage: triage::TriageState,
+    /// Daily digest composer (morning flash cards + audio briefing).
+    pub digest: digest::DigestState,
+    /// Groq-powered newscaster briefings — personality + 3-card flash.
+    pub briefings: briefings::BriefingsState,
+}
+
+impl axum::extract::FromRef<AppState> for growth::GrowthState {
+    fn from_ref(s: &AppState) -> Self {
+        Self {
+            llm: s.growth_llm.clone(),
+            wikipedia: s.wikipedia.clone(),
+        }
+    }
+}
+
+impl axum::extract::FromRef<AppState> for mailmap::MailmapState {
+    fn from_ref(s: &AppState) -> Self {
+        Self {
+            proactive_llm: s.proactive_llm.clone(),
+        }
+    }
 }
 
 pub fn build_app(state: AppState) -> AxumRouter {
     AxumRouter::new()
         .route("/healthz", get(health::healthz))
+        // Single turn — goes through the companion so retrieval is attached.
         .route("/v1/turn", post(turn::handle_turn))
+        // Notification relay — sends download link via Venmail SMTP.
+        .route(
+            "/v1/notify/download",
+            post(notification::handle_send_download_link),
+        )
+        // Memory HTTP surface — capture, retrieve, forget, version.
+        .route("/v1/memory/capture", post(memory::handle_capture))
+        .route("/v1/memory/retrieve", post(memory::handle_retrieve))
+        .route("/v1/memory/forget", post(memory::handle_forget))
+        .route("/v1/memory/version", post(memory::handle_version))
+        // M4 relationships.
+        .route(
+            "/v1/relationships/closeness",
+            post(relationships::handle_closeness),
+        )
+        .route(
+            "/v1/relationships/nudges/next",
+            post(relationships::handle_nudge_step),
+        )
+        .route(
+            "/v1/relationships/nudges/suppress",
+            post(relationships::handle_nudge_suppress),
+        )
+        // M4 outreach.
+        .route("/v1/outreach/draft", post(outreach::handle_draft_create))
+        .route("/v1/outreach/approve", post(outreach::handle_approve))
+        .route("/v1/outreach/dispatch", post(outreach::handle_dispatch))
+        .route("/v1/outreach/discard", post(outreach::handle_discard))
+        .route("/v1/outreach/pending", post(outreach::handle_pending))
+        // M5 immersive loop.
+        .route("/v1/checkin/plan", post(m5::handle_checkin_plan))
+        .route("/v1/resurface", post(m5::handle_resurface))
+        // Growth engine — career timeline, social presence, persona, recommendations.
+        .route("/v1/growth/recommend", post(growth::handle_recommend))
+        .route("/v1/growth/persona", post(growth::handle_persona))
+        .route("/v1/growth/social", post(growth::handle_social))
+        // Mail Memory Map + proactive suggestion loop.
+        .route("/v1/mailmap/refresh", post(mailmap::handle_refresh))
+        .route("/v1/proactive/tick", post(mailmap::handle_tick))
+        .route("/v1/proactive/suggestions", post(mailmap::handle_suggestions))
+        .route(
+            "/v1/proactive/suggestions/:id/act",
+            post(mailmap::handle_act),
+        )
+        .route(
+            "/v1/proactive/suggestions/:id/dismiss",
+            post(mailmap::handle_dismiss),
+        )
+        // M6 recovery + GDPR compliance.
+        .route(
+            "/v1/recovery/attempts/check",
+            post(recovery::handle_attempts_check),
+        )
+        .route(
+            "/v1/recovery/attempts/record",
+            post(recovery::handle_attempts_record),
+        )
+        .route(
+            "/v1/recovery/quiz/generate",
+            post(recovery::handle_quiz_generate),
+        )
+        .route(
+            "/v1/recovery/social/designate",
+            post(recovery::handle_social_designate),
+        )
+        .route(
+            "/v1/recovery/social/open",
+            post(recovery::handle_social_open),
+        )
+        .route(
+            "/v1/recovery/social/attest",
+            post(recovery::handle_social_attest),
+        )
+        .route(
+            "/v1/recovery/social/peek",
+            post(recovery::handle_social_peek),
+        )
+        .route("/v1/compliance/export", post(recovery::handle_export))
+        .route("/v1/compliance/delete", post(recovery::handle_delete))
+        // Fast hybrid email search (full-text + trigram + semantic).
+        .route("/v1/search", post(search::handle_search))
+        .route("/v1/search/index", post(search::handle_index))
+        // Soul profile — persistent model of who the user is.
+        .route("/v1/soul/refresh", post(soul::handle_soul_refresh))
+        .route("/v1/soul/get", post(soul::handle_soul_get))
+        // IMAP auto-detection (Mozilla ISPDB + DNS SRV + provider DB).
+        .route("/v1/imap/autoconfig", post(imap::handle_autoconfig))
+        // Google OAuth proxy — mezaam.com holds the client_secret.
+        //
+        // Flow: client POSTs /authorize → gets Google consent URL →
+        // flutter_web_auth_2 opens it → Google redirects to /callback →
+        // /callback issues 307 → mezaam://oauth-callback deep link →
+        // client extracts code, POSTs /exchange → receives tokens.
+        .route(
+            "/v1/oauth/google/authorize",
+            post(oauth_google::handle_authorize),
+        )
+        .route(
+            "/v1/oauth/google/callback",
+            get(oauth_google::handle_callback),
+        )
+        .route(
+            "/v1/oauth/google/exchange",
+            post(oauth_google::handle_exchange),
+        )
+        .route(
+            "/v1/oauth/google/refresh",
+            post(oauth_google::handle_refresh),
+        )
+        // Stateless direct-Gmail / direct-IMAP ingest path.
+        .route("/v1/mail/ingest", post(mail_ingest::handle_ingest))
+        // Voice-first triage (sender × relationship × rules).
+        .route("/v1/triage/classify", post(triage::handle_classify))
+        .route("/v1/triage/digest", post(triage::handle_digest))
+        // Daily digest composer (morning flash cards / audio briefing).
+        .route("/v1/digest/compose", post(digest::handle_compose))
+        // High-level generate: welcome briefing (phase 1) → real mail (phase 2).
+        .route("/v1/digest/generate", post(digest::handle_generate))
+        // Personality builder — one call, markdown output, client caches.
+        .route(
+            "/v1/personality/build",
+            post(briefings::handle_personality_build),
+        )
+        // Three-card newscaster briefings (news / relationships / career).
+        .route(
+            "/v1/briefings/flashcards",
+            post(briefings::handle_flashcards),
+        )
+        // Voice dive-in on a specific card.
+        .route("/v1/briefings/ask", post(briefings::handle_ask))
         .with_state(state)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    //! Test fixtures shared by the handler-level tests. Constructs an
+    //! `AppState` with in-memory everything (no mocks: real impls of
+    //! `MemoryStore`, `PeopleGraph`, `L2/L3 caches`, `MockDeliverer`,
+    //! `InMemoryContactHistory`). The fixtures also return a seeded
+    //! `ConsentGrant` so outreach tests can drive the full flow without
+    //! constructing one themselves.
+
+    use super::*;
+
+    use async_trait::async_trait;
+    #[allow(unused_imports)]
+    use async_trait::async_trait as _async_trait;
+    use mezaam_cache::{InMemoryExactCache, InMemoryL2Cache, InMemoryL3Cache, RuleBasedClassifier, StaticTemplates};
+    use mezaam_companion::Companion;
+    use mezaam_memory::{InMemoryStore, PersonId};
+    use mezaam_outreach::{
+        ConsentSource, InMemoryContactHistory, MessageDeliverer, MockDeliverer, OutreachEngine,
+    };
+    use mezaam_proto::{Channel, ConsentGrant, ConsentGrantId, DataType, UserId};
+    use mezaam_relationships::{
+        EmergentScheduler, InteractionLog, InteractionSource, SchedulerCaps, SchedulerError,
+    };
+    use mezaam_recovery::{
+        AttemptLedger, InMemoryAttemptLedger, InMemoryTrustees, SocialRecoveryFlow, TrusteeStore,
+    };
+    use mezaam_router::{MockProvider, Router};
+    use crate::growth::{NoopGrowthLlm, NoopWikipedia};
+    use crate::mailmap::NoopProactiveLlm;
+    use parking_lot::RwLock;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    /// A consent source backed by an in-memory map. Tests register grants
+    /// before calling handlers.
+    pub(crate) struct InMemoryConsent(pub RwLock<HashMap<ConsentGrantId, ConsentGrant>>);
+
+    impl InMemoryConsent {
+        pub fn new() -> Self {
+            Self(RwLock::new(HashMap::new()))
+        }
+        pub fn insert(&self, g: ConsentGrant) {
+            self.0.write().insert(g.id, g);
+        }
+    }
+
+    #[async_trait]
+    impl ConsentSource for InMemoryConsent {
+        async fn grant(&self, id: ConsentGrantId) -> Option<ConsentGrant> {
+            self.0.read().get(&id).cloned()
+        }
+    }
+
+    /// Empty interaction source. Scheduler step with this returns None.
+    struct EmptyInteractions;
+
+    #[async_trait]
+    impl InteractionSource for EmptyInteractions {
+        async fn per_person_logs(
+            &self,
+            _user: UserId,
+        ) -> Result<Vec<(PersonId, InteractionLog)>, SchedulerError> {
+            Ok(vec![])
+        }
+    }
+
+    /// Build the default test state. Returns just the state — callers
+    /// that need a grant should use `state_with_active_grant`.
+    pub fn state() -> AppState {
+        build(None, false).0
+    }
+
+    /// Build state with an ACTIVE consent grant registered in-memory.
+    /// Returns (state, grant).
+    pub fn state_with_active_grant() -> (AppState, ConsentGrant) {
+        let user = UserId::new();
+        let grant = ConsentGrant {
+            id: ConsentGrantId::new(),
+            user_id: user,
+            person_id: None,
+            channel: Channel::WaExport,
+            data_types: vec![DataType::ThreadSummary],
+            granted_at_unix: 0,
+            revoked_at_unix: None,
+        };
+        let (state, _) = build(Some(grant.clone()), false);
+        (state, grant)
+    }
+
+    /// Build state with a REVOKED consent grant registered in-memory.
+    pub fn state_with_revoked_grant() -> (AppState, ConsentGrant) {
+        let user = UserId::new();
+        let mut grant = ConsentGrant {
+            id: ConsentGrantId::new(),
+            user_id: user,
+            person_id: None,
+            channel: Channel::WaExport,
+            data_types: vec![DataType::ThreadSummary],
+            granted_at_unix: 0,
+            revoked_at_unix: Some(1),
+        };
+        grant.revoked_at_unix = Some(1);
+        let (state, _) = build(Some(grant.clone()), false);
+        (state, grant)
+    }
+
+    fn build(grant: Option<ConsentGrant>, _unused: bool) -> (AppState, Arc<InMemoryConsent>) {
+        let memory: Arc<InMemoryStore> = Arc::new(InMemoryStore::new());
+        let l2 = Arc::new(InMemoryL2Cache::new());
+        l2.seed_defaults();
+        let router = Router::builder()
+            .intent(Arc::new(RuleBasedClassifier))
+            .l1(Arc::new(InMemoryExactCache::new()))
+            .l2(l2)
+            .l3(Arc::new(InMemoryL3Cache::new()))
+            .l4(Arc::new(StaticTemplates))
+            .fast(Arc::new(MockProvider::new("mock-fast").with_canned("hi")))
+            .build();
+        let router_arc = Arc::new(router.clone());
+        let companion = Arc::new(Companion::new(memory.clone(), router));
+
+        let consent = Arc::new(InMemoryConsent::new());
+        if let Some(g) = grant {
+            consent.insert(g);
+        }
+        let deliverer: Arc<dyn MessageDeliverer> = Arc::new(MockDeliverer::new("test-deliverer"));
+        let history = Arc::new(InMemoryContactHistory::new());
+        let outreach =
+            OutreachEngine::new(consent.clone(), history, deliverer);
+
+        let scheduler = EmergentScheduler::new(SchedulerCaps::default());
+        let interactions: Arc<dyn InteractionSource> = Arc::new(EmptyInteractions);
+
+        let resurfacing = ResurfacingState::new();
+        let attempts: Arc<dyn AttemptLedger> = Arc::new(InMemoryAttemptLedger::new());
+        let trustees: Arc<dyn TrusteeStore> = Arc::new(InMemoryTrustees::new());
+        let social = SocialRecoveryFlow::new(trustees.clone());
+
+        (
+            AppState {
+                router: router_arc,
+                memory,
+                companion,
+                outreach,
+                scheduler,
+                interactions,
+                resurfacing,
+                attempts,
+                trustees,
+                social,
+                growth_llm: Arc::new(NoopGrowthLlm),
+                wikipedia: Arc::new(NoopWikipedia),
+                proactive_llm: Arc::new(NoopProactiveLlm),
+                imap: crate::imap::ImapState::new(),
+                oauth_google: crate::oauth_google::OauthGoogleState::new(),
+                mail_ingest: crate::mail_ingest::MailIngestState::new(),
+                triage: crate::triage::TriageState::new(),
+                digest: crate::digest::DigestState::new(),
+                briefings: crate::briefings::BriefingsState { llm: None },
+            },
+            consent,
+        )
+    }
 }

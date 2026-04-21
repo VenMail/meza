@@ -45,26 +45,31 @@ Comprehensive milestone plan incorporating all constraints from canonical docs:
 
 ---
 
-## M1 — Voice Core & Cache Spine (5 weeks)
+## M1 — Voice Core & Cache Spine (server-side + UI scaffold COMPLETE)
 
 **Goal**: User speaks, Meza speaks back. L0-L4 cache online. Continuous VAD, no press-to-talk.
 
+**Status**: Server-side + Flutter scaffold COMPLETE. The outstanding items are **device-bound** (audio permissions, real STT/TTS providers, real Redis backend, BERT-tiny model weights) and land behind existing traits as credentials / models arrive. See [`../README.md`](../../README.md) status block for the shipping snapshot.
+
 **Deliverables**:
-- [ ] Audio permissions, record, just_audio setup
-- [ ] **Continuous VAD** (low-power DSP) — no press-to-talk by default per `03-voice-ux.md`
-- [ ] STT streaming — Deepgram Nova-3 or Groq Whisper, platform-native fallback
-- [ ] TTS streaming — ElevenLabs Turbo or Cartesia Sonic, two curated voices (A: warm-feminine, B: warm-masculine) per `03-voice-ux.md` and ADR-0007
-- [ ] Avatar breathing ~12bpm, phoneme-mapped speaking animation
-- [ ] **Barge-in** — TTS ducks to 0 in <80ms, user interrupts mid-sentence per `03-voice-ux.md`
-- [ ] Spatial audio + haptics (attention.tap, never for notifications)
-- [ ] **L0 Intent classifier** — BERT-tiny, 7 classes (<10ms p95): wake, command, smalltalk, memory_query, emotional, outreach, meta per `02-cache-architecture.md`
-- [ ] **L1 Exact-match** — Redis, key = hash(user_id + normalized_text + context_window_hash)
-- [ ] **L2 Semantic global** — bge-small + pgvector, threshold >=0.93, **allowlisted generic non-personal only** per `02-cache-architecture.md`
-- [ ] **L3 Semantic user-scoped** — per-user namespace, threshold >=0.90, memory_version validation
-- [ ] **L4 Templates** — slot-filled outreach/nudge, deterministic
-- [ ] Router — L5 (Groq/Cerebras fast) with L6 (deep) fallback
-- [ ] Privacy Light — green (local) / amber (cloud) / stone (resting) per `11-ui-ux-brief.md`
-- [ ] Failure modes: no network apology, STT low-confidence repeat, TTS fallback
+- [x] Flutter scaffold with design tokens, avatar field, privacy light, voice picker
+- [x] Router wiring L0 → L1 → L2 → L3 → L4 → L5 (fast) → L6 (deep) with explicit never-cache guards for emotional + outreach intents
+- [x] **L0 rule-based intent classifier** — shipped as the production default per ADR 0004's pragmatic fallback; BERT-tiny swap is trait-level ([`core/cache/src/intent.rs`](../../core/cache/src/intent.rs))
+- [x] **L1 Exact-match** — in-memory reference impl (`InMemoryExactCache`) with blake3-keyed lookup; Redis drop-in behind the `L1ExactCache` trait
+- [x] **L2 Semantic global** — `InMemoryL2Cache` with cosine-similarity ≥0.93 threshold, write-time PII-marker gate, curator-allowlist-only writes (`put_allowlisted`), `seed_defaults` for a tiny built-in set; pgvector drop-in behind `L2GlobalCache` trait
+- [x] **L3 Semantic user-scoped** — `InMemoryL3Cache` with ≥0.90 threshold, per-user namespace, `memory_version` validation, 24h default TTL, idempotent `put`; pgvector drop-in behind `L3UserCache` trait
+- [x] **L4 Templates** — `StaticTemplates` with emotion-framed, metric-free copy for wake / forget / meta
+- [x] **Speculative prefetch** — `PrefetchScheduler` with real warming path (dispatches `router.turn()` in a background task that writes back through L1+L3), ≤2/turn + ≤60/user/day caps + cancel-on-speech + min-confidence gate
+- [x] **Privacy Light** — green (local) / amber (cloud) / stone (resting) widget rendering meaning, not metrics
+- [x] **STT architecture pinned** — [ADR 0012](adr/0012-zipformer-sherpa-stt.md): Zipformer-Small via sherpa-onnx + audio fingerprint cache + memory-graph-sourced hotwords + spectral-subtraction barge-in. `core/stt/` ships the traits + pure-Rust S-1/S3 reference impls.
+- [ ] Audio permissions, `just_audio` wiring (device-bound)
+- [ ] **Continuous VAD** (low-power DSP) — on-device, requires model + audio plumbing
+- [ ] Real STT provider wiring — Deepgram Nova-3 / Groq Whisper fallback OR Zipformer-Small device wiring per ADR 0012
+- [ ] Real TTS provider wiring — ElevenLabs Turbo / Cartesia Sonic, two curated voice palettes (A/B) per ADR-0007
+- [ ] Avatar breathing ~12bpm, phoneme-mapped speaking animation (scaffold shipped; phoneme stream needs real TTS)
+- [ ] **Barge-in** — TTS duck <80ms (algorithm ready in `core/stt/src/bargein.rs`, needs TTS stream to subtract from)
+- [ ] Spatial audio + haptics (haptic language shipped in `app/lib/design/haptics.dart`; spatial audio pending audio plumbing)
+- [ ] Failure modes: no network apology, STT low-confidence repeat, TTS fallback (copy shipped, integration pending)
 
 **Exit Criteria**:
 | Path | p95 Target | Met |
@@ -111,23 +116,28 @@ Comprehensive milestone plan incorporating all constraints from canonical docs:
 
 ---
 
-## M2 — Memory Spine (4 weeks)
+## M2 — Memory Spine (server-side + timeline UI COMPLETE)
 
 **Goal**: Meza remembers. E2EE + CRDT + speculative prefetch. Privacy by design.
 
+**Status**: Server + timeline UI COMPLETE. Outstanding items are **device-bound** (Secure Enclave / Keystore wrap, Flutter-side Presidio + BERT NER redaction, Automerge CRDT sync) and land behind the existing trait surface.
+
 **Deliverables**:
-- [ ] **E2EE implementation**: Master key in Secure Enclave/Keystore, XChaCha20-Poly1305 per `05-privacy-security.md`
-- [ ] Memory pipeline: capture -> on-device PII redaction (Presidio + BERT NER) -> embed (on redacted text) -> encrypt -> store
-- [ ] Hive/local storage with encryption, CRDT for offline-first sync per `08-data-model.md`
-- [ ] Postgres + pgvector (384-dim bge-small) + Apache AGE for relationship graph
-- [ ] Data model: `user`, `person`, `relationship` (edge: closeness 0-1, cadence), `memory`, `moment` per `08-data-model.md`
-- [ ] Companion service with retrieval-augmented prompts, tool use
-- [ ] Memory timeline UI — Fraunces serif SOFT axis, emotion cues, scrollable
-- [ ] **Speculative prefetch**: predict from L3 neighbors during user pause (400-900ms), prefetch at low priority per `02-cache-architecture.md`
-  - Caps: max 2 prefetches/turn, 60/day/user, cancelled immediately if user speaks
-  - Expected hit rate: ~20-35% of otherwise uncached turns
-- [ ] **Cache invalidation**: Redis pub/sub tag-based, `memory_version` validation at read per `02-cache-architecture.md`
-- [ ] `forget` command: synchronous purge — cache rows, embeddings, tombstone memory per `05-privacy-security.md`
+- [x] **Memory spine crate** (`core/memory/`) — `MemoryStore` + `PeopleGraph` + `Embedder` traits, `InMemoryStore`, `InMemoryPeopleGraph` with ALLOWED_EDGE_KINDS allowlist + BFS neighbors, `check_redaction` invariant guard (ADR 0010)
+- [x] Postgres schema (pgvector + AGE) — `infra/migrations/0002_memory_spine.sql` + `0003_people_graph.sql` with HNSW + trigram indexes + `memory_tombstone` + `bump_memory_version` SQL function
+- [x] Data model: `user`, `person_attrs`, `memory`, `moment`, `memory_tombstone` shipped (`relationship` AGE edges defined in 0003)
+- [x] **Companion service** (`core/companion/`) — retrieval-augmented orchestrator, stamps `memory_version` onto every `TurnResponse`
+- [x] **Memory timeline UI** — Fraunces serif SOFT axis (scales with memory age), person + label chips, metric-free "a while back" timestamps (`app/lib/memory/memory_timeline.dart`)
+- [x] **Speculative prefetch** — full warming path, ≤2/turn + ≤60/user/day caps + cancel-on-speech + min-confidence gate; writes back through L1+L3
+- [x] **`forget` command** — synchronous HTTP endpoint (`/v1/memory/forget`) with receipt carrying `memories_purged`, `embeddings_purged`, `cache_rows_purged`, `new_memory_version`
+- [x] **Server-side redaction invariant guard** — `redaction::check` rejects not-marked-redacted, wrong-dim embeddings, non-L2-normalized vectors, PII-shaped labels
+- [x] **HTTP surface** — `/v1/memory/capture`, `/v1/memory/retrieve`, `/v1/memory/forget`, `/v1/memory/version`
+- [x] **On-device E2EE (Dart)** (`app/lib/privacy/e2ee.dart`) — AES-256-GCM wrapper using the `encrypt` package; `Sealed` envelope serializable to the server's `MemoryNote` wire shape (`content_ciphertext` + `content_nonce`). XChaCha20 swap is a drop-in once platform support lands.
+- [x] **On-device PII redaction pass 1 (Dart)** (`app/lib/privacy/redaction.dart`) — Presidio-shaped regex detector for email / phone / URL / credit-card (Luhn-gated) / SSN / IPv4 / IBAN with overlap resolution + span export so the UI can explain "what we saw"
+- [ ] **On-device PII redaction pass 2 (BERT NER)** — Presidio pass is shipped; the quantized NER bundle lands via `flutter_rust_bridge` (ADR 0010)
+- [ ] **Secure enclave / Android Keystore key wrap** — the `E2eeService` takes a resolved 32-byte key; the wrapper that reads it from `flutter_secure_storage` + hardware-backing flag lands with the platform-channel integration
+- [ ] **Automerge CRDT cache** — offline-first sync (ADR 0011), pending ffi bundle
+- [ ] **Redis pub/sub cache invalidation** — side-channel; currently `memory_version` bump is surfaced in-band in the `ForgetReceipt`
 
 **Exit Criteria**:
 - "Remember Sarah's birthday is March 15" -> stored encrypted with embedding
@@ -169,18 +179,24 @@ Comprehensive milestone plan incorporating all constraints from canonical docs:
 
 ---
 
-## M3 — Ingest (3 weeks)
+## M3 — Ingest (server-side COMPLETE)
 
 **Goal**: Historical data import. Gmail, WhatsApp export, photos. On-device PII redaction.
 
+**Status**: Server-side COMPLETE. Outstanding items are credential-bound (Gmail OAuth app approval, WA Business approval).
+
 **Deliverables**:
-- [ ] **Gmail OAuth**: restricted scope `gmail.readonly` + user-chosen label filters per `07-integrations.md`
-- [ ] Go worker for relationship extraction from Gmail (batch, not real-time)
-- [ ] **WhatsApp chat export importer**: user-initiated .zip/.txt upload, **no MTProto** per `07-integrations.md` and `10-non-goals.md`
-- [ ] **Photo ingest**: on-device EXIF + scene tags, on-device PII redaction (Presidio + BERT NER)
-- [ ] Ingest progress UI — privacy-preserving progress indicators
-- [ ] **Consent gate**: per-person × per-channel × per-data-type consent per `05-privacy-security.md`
-- [ ] Background embedding generation (batched, spot compute)
+- [x] **Consent data model** (`core/proto/src/consent.rs`): `Channel`, `DataType`, `ConsentGrant.allows`, `IngestBatch` + Postgres mirror (`infra/migrations/0004_consent_ingest.sql`)
+- [x] **Gmail worker** (`workers/gmail/`) — `MessageSource` transport abstraction, real metadata extraction (header-only, never bodies), fail-closed on missing LabelFilter, ms→s InternalDate normalization, address-level participant dedup, batch-size + wall-clock caps
+- [x] **WhatsApp chat export parser** (`workers/waimport/`) — streaming parser for `[ts] Author: body` + `[ts] <system>` shapes, continuation-line handling, consent-gated (`DataTypeThreadSummary`)
+- [x] **Photo coordinator** (`workers/photo/`) — scene-tag allowlist (`birthday`, `wedding`, `travel`, …), coarse-location sanity bounds (no raw lat/long), consent requires BOTH `Exif` + `SceneTags`
+- [x] **Embedder migration coordinator** (`workers/embedder/`) — rolling model-version upgrade plan validator (no dual-write no-op plans)
+- [x] **CI forbidden-dependency check** — fails build on `whatsmeow`, `baileys`, `mtproto`, `telethon`, `pyrogram`, `chromedp`, `playwright-go` in any worker module
+- [x] **Shared worker types** (`workers/common/`) — `ConsentGrant.RequireAllows` fail-closed helper, `ForbiddenDependencies` documentation constant
+- [ ] **Gmail OAuth app + credentials** — requires Google OAuth app approval (restricted scope `gmail.readonly`)
+- [ ] **WhatsApp Business platform approval** — required before WA export uploads can surface per-contact consent requests
+- [x] **Flutter ingest progress UI** (`app/lib/ingest/ingest_progress.dart`) — warm per-batch rows (`getting ready`, `reading through quietly`, `all done`, `that stalled`), indeterminate pulse when upstream count is unknown, never cites item counts or percentages
+- [ ] **Background embedding generation** — worker runs; pending spot-compute provisioning
 
 **Exit Criteria**:
 - Gmail connect -> parsed -> people/moments extracted
@@ -220,20 +236,34 @@ Comprehensive milestone plan incorporating all constraints from canonical docs:
 
 ---
 
-## M4 — Relationships & Outreach (3 weeks)
+## M4 — Relationships & Outreach (server + mobile UI COMPLETE)
 
 **Goal**: Graph + closeness + WhatsApp outreach. **Consent-first, never automatic.**
 
+**Status**: Server-side and mobile UI COMPLETE. Outstanding items are **WhatsApp Business API credential-bound** (the `WhatsAppCloudDeliverer` fails closed as `DeliveryError::Disabled` without credentials, per ADR 0013).
+
 **Deliverables**:
-- [ ] Relationship graph in AGE: nodes (persons), edges (closeness 0-1, cadence, emotional valence)
-- [ ] **Closeness scoring**: depth + emotional valence, not just frequency per `04-psychology.md`
-- [ ] **Cadence tracking**: last contact -> optimal next contact prediction
-- [ ] WhatsApp Cloud API: invites + personal draft messages
-- [ ] **Consent-first outreach flow**: Meza drafts -> user reviews -> explicit send confirmation per `05-privacy-security.md`
-- [ ] **Emergent scheduler**: nudges based on cadence gaps, never cron-based per `04-psychology.md`
-- [ ] Outreach history: pending, sent, failed, replied
-- [ ] Voice-note drafting in user's style
-- [ ] L4 templates for common nudges (slot-filled from memory graph)
+- [x] **Closeness scoring** (`core/relationships/src/closeness.rs`) — Recency (0.35) + Depth (0.35) + Reciprocity (0.20) + Consistency (0.10) weighted blend, bounded [0, 1], pure function; τ_R = τ_C = 30 days, 3+ gap floor for consistency signal
+- [x] **Cadence learning** (`core/relationships/src/cadence.rs`) — median over last 12 inter-contact gaps, clamped to 7-day floor, `GapClass` classification at 1.5× + 4× ratios
+- [x] **Emergent scheduler** (`core/relationships/src/scheduler.rs`) — runs on user activity, NEVER cron; per-session (1) + per-day (3) caps, 24h suppression window, emotion-framed `NudgeCopy` variants (`ThinkingOf`, `WantToTell`, `OnMyMindToo`)
+- [x] **Outreach engine** (`core/outreach/src/engine.rs`) — full state machine (`PendingReview → Approved → Sent/Failed/Discarded`), first-contact handshake enforcement, consent re-verification at dispatch
+- [x] **WhatsApp Cloud API adapter** (`core/outreach/src/deliverer.rs`) — `WhatsAppCloudDeliverer` + `MockDeliverer`, architecturally isolated (only `core/outreach/` may reach outbound messaging endpoints — CI enforces)
+- [x] **L4 nudge + outreach templates** — `OutreachTemplate::{CheckIn, CatchUp, RecallTopic, FirstHello}`, all emotion-framed, CI-psychology-guardrail-compliant
+- [x] **Persistent schema** — `infra/migrations/0005_relationships_outreach.sql`: `relationship_interaction`, `closeness_snapshot`, `outreach_draft`, `nudge_suppression`, `scheduler_counter`
+- [x] **Go maintenance worker** (`workers/scheduler/`) — midnight day-roll + suppression prune
+- [x] **ADR 0013** — pins closeness weights + cadence thresholds + scheduler caps
+- [x] **Gateway HTTP surface**:
+  - `/v1/relationships/closeness` (compute score from client-supplied signals)
+  - `/v1/relationships/nudges/next` (emergent step, returns `None` on silence)
+  - `/v1/relationships/nudges/suppress` (record user dismissal)
+  - `/v1/outreach/{draft, approve, dispatch, discard, pending}`
+- [x] **Mobile UI — nudge banner** (`app/lib/outreach/nudge_banner.dart`) — surfaces emergent-scheduler picks with emotion-framed copy; swipe-to-dismiss fires suppression
+- [x] **Mobile UI — draft composer** (`app/lib/outreach/draft_composer.dart`) — editable body, first-contact badge when applicable, empty-body send disabled
+- [x] **Mobile UI — first-contact handshake dialog** (`app/lib/outreach/first_contact_dialog.dart`) — required before any first outbound per `docs/05-privacy-security.md`
+- [x] **Mobile UI — outreach history** (`app/lib/outreach/outreach_history.dart`) — warm status labels (`draft`, `ready`, `sent`, `put aside`, `stalled`), empty state without metric-shaming
+- [x] **Flutter API client** (`app/lib/api/gateway_client.dart`) — typed client over every `/v1/*` endpoint; `Dio` backed; typed errors
+- [x] **Voice-note recorder UI** (`app/lib/outreach/voice_note_recorder.dart`) — `VoiceRecorderController` abstraction + `MockVoiceRecorder` for tests; record → review → commit flow with indeterminate progress ring, auto-stop at 60s cap, never cites a count-down
+- [ ] **WhatsApp Business Platform credentials** — blocked on platform approval; `MEZAAM_WA_*` env vars are read at startup; no credentials → Mock deliverer
 
 **Exit Criteria**:
 - "I should check in on Kemi" -> Meza: "Want to send her a voice note?"
@@ -273,20 +303,26 @@ Comprehensive milestone plan incorporating all constraints from canonical docs:
 
 ---
 
-## M5 — Immersive Loop Polish (3 weeks + 4 week field test)
+## M5 — Immersive Loop Polish (server + mobile UI + runbooks COMPLETE; field test pending cohort)
 
 **Goal**: Daily check-in, memory resurfacing, 60-sec onboarding wow. **20-user field test per `09-testing-strategy.md`.**
 
+**Status**: Server-side engines (check-in planner + resurfacing picker), mobile UI (timeline, resurface card, check-in surface, onboarding wow), and field-test runbooks COMPLETE. The **field test itself** requires a real cohort and is scheduled for the window overlapping M5.
+
 **Deliverables**:
-- [ ] **Daily adaptive check-in**: 20 seconds to 3 minutes based on context, never scripted per `04-psychology.md`
-- [ ] **Memory resurfacing**: surprising, emotionally relevant moments (ethical variable reward, not gamified) per `04-psychology.md`
-- [ ] Voice-note drafting in user's style
-- [ ] **60-second onboarding wow**: voice pick -> first memory -> first conversation = "magic"
-- [ ] **Performance**: startup <2s, 60fps, warm blacks (#0B0705), no pure white per `11-ui-ux-brief.md`
-- [ ] **20-user field test**: 4 weeks, weekly 15-min interviews per `09-testing-strategy.md`
-- [ ] Interview prompts from `04-psychology.md` — qualitative depth over metrics
-- [ ] OTel trace review per user; anomalies become test cases
-- [ ] **Success signal**: user **unprompted** describes Meza as "a friend" / "knows me"
+- [x] **Daily adaptive check-in planner** (`core/companion/src/checkin.rs`) — pure function over `CheckinSignals`, picks opener (`GentleHello`, `TimeOfDay`, `JustThinking`, `Nudge`, `UserLeads`) + bounded 15–90s duration based on last-open gap + rolling engagement. Silent (`CheckinPlan::SILENT`) when user is already leading.
+- [x] **Memory resurfacing** (`core/companion/src/resurfacing.rs`) — ethical variable reward: age-sweetspot Gaussian peaking at ~180d + valence filter + suppression window (30d) + per-day cap (1). Heavy / focused moods skip resurfacing entirely.
+- [x] **60-second onboarding wow** (`app/lib/onboarding/first_moment.dart`) — invite → capture → reflect flow, three-step in-place avatar state transitions
+- [x] **Memory timeline UI** (`app/lib/memory/memory_timeline.dart`) — Fraunces serif with SOFT axis scaling by memory age, metric-free relative timestamps ("earlier this month", "a while back", NEVER "N days ago")
+- [x] **Resurface card** (`app/lib/memory/resurface_card.dart`) — "i was just thinking about {handle}" lead-in, "stay with it" / "not right now" actions
+- [x] **Daily check-in surface** (`app/lib/checkin/daily_checkin.dart`) — renders the planner's opener, auto-opens mic after the planned duration
+- [x] **Gateway HTTP surface** — `/v1/checkin/plan`, `/v1/resurface`
+- [x] **Field-test protocol** — [`../runbooks/field-test-protocol.md`](runbooks/field-test-protocol.md): 4-week × 20-user cadence, consent flow, success gates
+- [x] **Interview prompt library** — [`../runbooks/field-test-interview-prompts.md`](runbooks/field-test-interview-prompts.md): 6 buckets, anti-pattern list, `unprompted-friend-phrase: yes|no` top metric
+- [x] **Privacy tests in field-test runbook** — no plaintext in logs (grep check), `forget` purges all (automated), post-forget 5min cache hold (100% required)
+- [ ] **20-user cohort execution** — requires participant recruitment; runbook in place
+- [ ] **Real voice-note drafting pipeline** — device-bound: `record` plumbing + TTS provider pending M1 voice slice completion
+- [ ] **Performance gates on device** — startup <2s, 60fps — requires on-device profiling run; warm blacks / no pure white already enforced in palette
 
 **Exit Criteria**:
 - Onboarding <60 seconds, user describes as "magic"
@@ -329,25 +365,33 @@ Comprehensive milestone plan incorporating all constraints from canonical docs:
 
 ---
 
-## M6 — Memory-Quiz Recovery + Closed Beta (2 weeks)
+## M6 — Memory-Quiz Recovery + Closed Beta (server + mobile UI + runbooks COMPLETE)
 
 **Goal**: Secure recovery without passwords. TestFlight + Play Internal. **GDPR/CCPA compliant.**
 
+**Status**: Server engine, mobile UI, GDPR flows, and runbooks COMPLETE. Outstanding items are **store/credential-bound**: TestFlight + Play Internal submission, Play Integrity / DeviceCheck platform channels, and EU regional Postgres provisioning.
+
 **Deliverables**:
-- [ ] **Memory-quiz generator**: 5-7 questions from high-confidence memories per `05-privacy-security.md`
-- [ ] **Decoy questions**: drawn from user's contact graph to resist social-knowledge attackers
-- [ ] Question types: multiple-choice (decoys from network) + open voice (STT + fuzzy match)
-- [ ] **Adaptive difficulty**: wrong answers add questions, not retries per `05-privacy-security.md`
-- [ ] **Rate limiting**: 3 attempts per 24h per device; lockout + email alert on failure
-- [ ] **Shamir secret sharing**: server shard + device shard reconstruct master key per `05-privacy-security.md`
-- [ ] **Social recovery**: 2-of-3 trusted contacts designated at onboarding per `05-privacy-security.md`
-- [ ] **Device attestation**: Play Integrity / DeviceCheck to reject emulators
-- [ ] iOS TestFlight: internal + external testing tracks
-- [ ] Android Play Internal testing track
-- [ ] Beta onboarding: Sentry crash reporting (no behavioral analytics), feedback channel
-- [ ] **`docs/runbooks/`** incident response docs per `05-privacy-security.md`
-- [ ] **GDPR/CCPA compliance**: full data export, full hard delete (memories, embeddings, cache, backups tombstoned) per `05-privacy-security.md`
-- [ ] EU data residency planning (Fly.io regions / EU Postgres)
+- [x] **Memory-quiz generator** (`core/recovery/src/quiz.rs`) — 5–7 questions per attempt; 4-choice MCQ with decoys from the user's own person graph + free-text types; adaptive up to cap of 7; facts used in a quiz suppressed for 90 days; sensitive topics (health/finance/relationships) off by default
+- [x] **Rate limiting + lockout** (`core/recovery/src/attempts.rs`) — 3 fails / 24h per device (not per user), windowed auto-unlock, admin manual-lock, pass resets counter
+- [x] **Shamir secret sharing** (`core/recovery/src/shamir.rs`) — pure-Rust GF(2⁸) k/n with 2-of-3 default at SECRET_BYTES=32; split+recombine roundtrip; duplicate-x and zero-x refused
+- [x] **Social recovery** (`core/recovery/src/social.rs`) — 2-of-3 trustee attestation flow with 7-day window, opaque trustee ids + channel tags only (no PII), double-attest and outside-trustee rejection
+- [x] **GDPR / CCPA export + delete** (`core/recovery/src/export.rs` + `core/gateway/src/recovery.rs`) — export envelope over ciphertext + embeddings + consents + drafts + relationships; hard-delete requires exact confirm phrase `"delete everything about me"`
+- [x] **HTTP surface** — `/v1/recovery/{attempts/check, attempts/record, quiz/generate, social/designate, social/open, social/attest, social/peek}` + `/v1/compliance/{export, delete}`
+- [x] **Mobile UI — recovery setup** (`app/lib/recovery/recovery_setup.dart`) — trusted-contact picker (≥2 required), sensitive-topics opt-in off by default, warm explainer "no seed phrases, no passwords"
+- [x] **Mobile UI — quiz screen** (`app/lib/recovery/quiz_screen.dart`) — MCQ + free-text support, warm progress ring (never "question 3 of 7"), no right-answer reveal after a wrong pick
+- [x] **Mobile UI — settings + forget-all** (`app/lib/app/settings_screen.dart`) — three-section screen with forget-all dialog that requires typing the exact confirm phrase
+- [x] **Mobile UI — failure banner** (`app/lib/app/failure_banner.dart`) — warm emotion-framed copy for offline / rate-limit / server hiccup / STT uncertain / TTS fallback; no error codes, no stacks
+- [x] **Mobile UI — app shell** (`app/lib/app/app_shell.dart`) — single-surface root with companion view + pull-up sheets for memories + outreach + settings
+- [x] **GatewayClient M6 methods** — `recoveryDesignateTrustee`, `recoveryQuizGenerate`, `complianceExport`, `complianceDelete`
+- [x] **Recovery migration** — `infra/migrations/0006_recovery.sql`: `server_shard`, `recovery_attempt`, `recovery_lockout`, `recovery_trustee`, `recovery_attestation`, `recovery_attestation_vote`, `quiz_fact_usage`, `gdpr_deletion_ledger`
+- [x] **Incident response runbook** — [`runbooks/incident-response.md`](runbooks/incident-response.md): P0–P3 severity ladder, 72h breach notification checklist, plaintext-in-logs protocol, key-rotation procedure, hard-delete verification SQL
+- [x] **Field-test runbook + interview prompts** (carried from M5)
+- [x] **Sentry wiring** — `sentry_flutter` is declared; `main.dart` gates init on a compile-time DSN (`--dart-define=MEZAAM_SENTRY_DSN=...`) so dev builds stay offline
+- [ ] **Device attestation** — Play Integrity / DeviceCheck platform channel; trait shape exists on the server (`DeviceId` + manual-lock hook)
+- [ ] **iOS TestFlight submission** — code path ready; waiting on Apple Developer + AppStoreConnect config
+- [ ] **Android Play Internal submission** — code path ready; waiting on Play Console + keystore setup
+- [ ] **EU data residency provisioning** — planned Fly.io region set documented; actual regional Postgres comes with first EU beta user
 
 **Exit Criteria**:
 - Lost device -> new device -> OTP + pass quiz -> full recovery
@@ -483,15 +527,15 @@ CI fails if budgets exceeded. See `06-cost-budgets.md` and `.github/workflows/bu
 
 ## ADR Requirements per Milestone
 
-| Milestone | Likely ADRs |
-|-----------|-------------|
-| M1 | STT/TTS provider selection, VAD implementation, audio pipeline arch |
-| M2 | On-device encryption, CRDT sync strategy, embedding storage |
-| M3 | Gmail OAuth scope, PII redaction pipeline, ingest batching |
-| M4 | WhatsApp Cloud API integration, closeness scoring algo, consent model |
-| M5 | Performance optimization targets, field test protocol |
-| M6 | Memory-quiz UX, Shamir secret sharing implementation, beta distribution |
-| M7 | Pricing model, incident response, support scaling |
+| Milestone | Likely ADRs | Accepted |
+|-----------|-------------|----------|
+| M1 | STT/TTS provider selection, VAD implementation, audio pipeline arch | **0012** — Zipformer-Small via sherpa-onnx + audio-fingerprint + memory-graph hotwords |
+| M2 | On-device encryption, CRDT sync strategy, embedding storage | **0008** pgvector+AGE, **0009** bge-small, **0010** on-device redaction, **0011** Automerge |
+| M3 | Gmail OAuth scope, PII redaction pipeline, ingest batching | (reuses 0010) |
+| M4 | WhatsApp Cloud API integration, closeness scoring algo, consent model | **0013** closeness + cadence + emergent scheduler |
+| M5 | Performance optimization targets, field test protocol | — (runbooks in `docs/runbooks/`) |
+| M6 | Memory-quiz UX, Shamir secret sharing implementation, beta distribution | **0006** memory-quiz recovery |
+| M7 | Pricing model, incident response, support scaling | — |
 
 Use `/new-adr` workflow when decisions arise.
 
@@ -527,5 +571,5 @@ Use `/new-adr` workflow when decisions arise.
 
 ---
 
-*Last updated: April 2026*
-*Next review: Post M1 completion*
+*Last updated: April 2026 — M1–M6 server-side, mobile UI, E2EE + Presidio redaction Dart pass, settings + forget-all, failure banners, voice-note recorder, ingest progress UI, GDPR export/delete, recovery setup + quiz, and runbooks (field-test + incident-response) COMPLETE. Outstanding items are device/credential/store-bound (Flutter audio DSP, real STT/TTS providers, WA Business credentials, Gmail OAuth app approval, Play Integrity / DeviceCheck platform channel, TestFlight + Play Internal submission, field-test cohort recruitment).*
+*Next review: Post first closed-beta cohort.*

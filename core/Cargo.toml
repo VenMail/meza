@@ -5,10 +5,20 @@ members = [
   "cache",
   "router",
   "gateway",
-  # Coming in later milestones:
-  # "memory",
-  # "companion",
-  # "outreach",
+  "memory",
+  "companion",
+  "stt",
+  "relationships",
+  "outreach",
+  "recovery",
+  "growth",
+  "mailmap",
+  "proactive",
+  "search",
+  "mailconfig",
+  "triage",
+  "digest",
+  "briefings",
 ]
 
 [workspace.package]

@@ -1,0 +1,32 @@
+[package]
+name = "mezaam-recovery"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# Architectural invariants:
+#   * This crate implements the recovery PROTOCOL — quiz, rate limiting,
+#     Shamir-shard release, social-recovery attestation counting.
+#   * It DOES NOT hold any copy of a usable master key. The server shard
+#     is released only after the full factor combination (ADR 0006).
+#   * It DOES NOT import an LLM SDK.
+
+[dependencies]
+mezaam-proto  = { path = "../proto" }
+mezaam-memory = { path = "../memory" }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+parking_lot = { workspace = true }
+uuid = { workspace = true }
+blake3 = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util", "macros"] }

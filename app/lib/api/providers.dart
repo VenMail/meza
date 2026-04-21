@@ -1,0 +1,51 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'dto.dart';
+import 'gateway_client.dart';
+
+/// Base URL for the gateway. Resolved at compile time via
+/// `--dart-define=MEZAAM_GATEWAY_URL=https://...`.
+///
+/// Production default: `https://api.brainpad.me` — the Brainpad
+/// hosted gateway. Override when running against a local dev server:
+///
+///   flutter run --dart-define=MEZAAM_GATEWAY_URL=http://10.0.2.2:8080
+///
+/// (10.0.2.2 is the Android emulator's alias for the host machine.)
+final gatewayBaseUrlProvider = Provider<String>((ref) {
+  return const String.fromEnvironment(
+    'MEZAAM_GATEWAY_URL',
+    defaultValue: 'https://api.brainpad.me',
+  );
+});
+
+/// The single [GatewayClient] for the app. Stateless over its lifetime;
+/// swapping it out (e.g. changing base URL in settings) invalidates the
+/// derived providers below.
+final gatewayClientProvider = Provider<GatewayClient>((ref) {
+  return GatewayClient(baseUrl: ref.watch(gatewayBaseUrlProvider));
+});
+
+/// Current user's opaque id. Client-issued; no PII on the wire.
+final currentUserIdProvider = Provider<String>((ref) {
+  throw UnimplementedError(
+    'currentUserIdProvider must be overridden at app root via ProviderScope',
+  );
+});
+
+/// Polls the scheduler for a nudge on demand. Returns `null` when the
+/// scheduler says silence (the common case) — callers MUST treat that
+/// as "do nothing," not as an error.
+final nextNudgeProvider = FutureProvider.autoDispose<NudgeCandidate?>((ref) async {
+  final client = ref.watch(gatewayClientProvider);
+  final userId = ref.watch(currentUserIdProvider);
+  return client.nudgeNext(userId: userId);
+});
+
+/// Current user's pending outreach drafts. Updated via `ref.refresh()`
+/// after any draft/approve/dispatch/discard action.
+final pendingDraftsProvider = FutureProvider.autoDispose<List<Draft>>((ref) async {
+  final client = ref.watch(gatewayClientProvider);
+  final userId = ref.watch(currentUserIdProvider);
+  return client.outreachPending(userId: userId);
+});

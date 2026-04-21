@@ -24,8 +24,10 @@ void main() {
     await tester.pumpWidget(host(
       VoicePicker(onSelected: (p) => selected = p),
     ));
+    // AvatarField breathes continuously so pumpAndSettle would time out.
+    // Bounded pump long enough for the 150ms press animation to release.
     await tester.tap(find.text('Warmer'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(selected?.identifier, 'warmer');
   });
 }

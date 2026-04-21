@@ -1,6 +1,9 @@
-# 12 — M2 Scope: Memory Spine
+# 13 — M2 Scope: Memory Spine
 
-> Canonical scope for milestone **M2 — Memory Spine** from the v2 plan §10.
+> Deep scope for milestone **M2 — Memory Spine**. Complements the
+> roadmap entry in [`12-milestones.md`](12-milestones.md) with the
+> contracts, crate layout, invariants, and fitness functions the M2 PRs
+> will be measured against.
 > Binding, like any doc in this directory. Changes require an ADR.
 
 **Goal:** the router has something worth caching. At the end of M2, Meza can

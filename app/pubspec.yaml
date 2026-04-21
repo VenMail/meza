@@ -12,66 +12,126 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  intl: ^0.19.0
-  
-  # State management
-  flutter_riverpod: ^2.5.1
-  riverpod_annotation: ^2.3.5
-  
+
   # Audio / Voice
   just_audio: ^0.9.39
-  record: ^5.1.2
-  
+
+  # On-device TTS. When TTS initialisation fails (no voice installed,
+  # engine missing, language unsupported) we fall back to silent mode
+  # and surface a tiny warning icon in the app — the mascot's mouth
+  # stays still rather than miming to nothing. See `app/lib/tts/`.
+  flutter_tts: ^4.2.0
+
+  # In-app OAuth redirect capture for the Venmail Google-relay flow.
+  # Opens the auth URL in a platform web-auth session and catches the
+  # `mezaam://oauth-callback` deep link back.
+  flutter_web_auth_2: ^4.1.0
+
+  # Local notifications — "A note from Mom" and "Two replies waiting"
+  # surface without the gateway being available.
+  flutter_local_notifications: ^17.2.4
+
+  # Secure token storage — placeholder. `flutter_secure_storage`
+  # works cleanly on Android (Keystore) but its Windows backend
+  # depends on ATL (`atlstr.h`), which isn't in VS 2019 BuildTools
+  # by default. For the preview build we ship a simple
+  # shared_preferences-backed store (see `app/lib/mail/token_store.dart`);
+  # Android still keeps tokens in an encrypted shared-prefs file,
+  # Windows in a user-scoped file under AppData.
+  shared_preferences: ^2.3.2
+
+  # Vector character runtime — NOT yet in the dependency closure.
+  # When a hand-authored `.riv` artboard lands at
+  # `assets/rive/meza.riv` (see `app/assets/rive/meza.spec.md`), add:
+  #
+  #     rive: ^0.13.20
+  #
+  # and flip the `riveAssetPath:` prop on the MezaCharacter widget.
+  # The integration surface — state machine name, input names, input
+  # types — is already written in `lib/companion/meza_character.dart`
+  # behind a `_RiveInputs.resolve` block, so adding the package is a
+  # pubspec.yaml change + asset registration, no widget refactor.
+  #
+  # `rive_common` (the native backing plugin as of 0.13.x) forces
+  # `VS_PLATFORM_TOOLSET ClangCL`, which VS 2019 BuildTools does not
+  # ship with by default. Ensure the ClangCL workload is installed
+  # before re-adding, or downgrade to `rive: ^0.12.x` which uses the
+  # Dart-only runtime.
+
   # Network
   dio: ^5.5.0+1
-  
+
+  # State management
+  flutter_riverpod: ^2.5.1
+
+  # UI / Motion
+  flutter_animate: ^4.5.0
+
   # Storage
   hive: ^2.2.3
   hive_flutter: ^1.1.0
-  
+  # sqflite powers the offline mail store (FTS5-backed search, message cache,
+  # attachment metadata). Mobile-only; desktop/test builds use sqflite_common_ffi.
+  sqflite: ^2.3.3
+  sqflite_common_ffi: ^2.3.3
+  path: ^1.9.0
+
   # Crypto / Security
   encrypt: ^5.0.3
-  
-  # UI / Motion
-  flutter_animate: ^4.5.0
-  
+  crypto: ^3.0.3
+
+  intl: ^0.20.0
+
   # Platform services
   path_provider: ^2.1.3
   permission_handler: ^11.3.1
   device_info_plus: ^10.1.0
-  
+
+  record: ^4.4.4
+
+  riverpod_annotation: ^2.3.5
+
   # Observability
   sentry_flutter: ^8.3.0
 
 dev_dependencies:
+  build_runner: ^2.4.11
+  custom_lint: ^0.7.6
+  flutter_lints: ^4.0.0
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
-  build_runner: ^2.4.11
   riverpod_generator: ^2.4.3
-  custom_lint: ^0.6.4
   riverpod_lint: ^2.3.10
 
 flutter:
-  uses-material-design: false
-  
-  fonts:
-    # Primary ambient sans - Hanken Grotesk (OFL)
-    - family: HankenGrotesk
-      fonts:
-        - asset: assets/fonts/HankenGrotesk-VariableFont_wght.ttf
-        - asset: assets/fonts/HankenGrotesk-Italic-VariableFont_wght.ttf
-          style: italic
-    
-    # Memory serif - Fraunces (OFL) with SOFT and WONK axes
-    - family: Fraunces
-      fonts:
-        - asset: assets/fonts/Fraunces-VariableFont_SOFT,WONK,wght.ttf
-        - asset: assets/fonts/Fraunces-Italic-VariableFont_SOFT,WONK,wght.ttf
-          style: italic
-  
+  # Material icons (Google logo in onboarding, mail icon, mic, close,
+  # etc.) rely on the MaterialIcons font shipping with the bundle.
+  # Without this set to true the onboarding rendered empty boxes
+  # where the provider glyphs should be.
+  uses-material-design: true
+
+  # Font files are placeholder-free until the OFL-licensed Hanken
+  # Grotesk + Fraunces variable fonts land in `assets/fonts/`. The Dart
+  # typography system still references these families by name — Flutter
+  # falls back to system fonts at runtime if they are not bundled, which
+  # is the intended dev-build behavior. Real fonts drop in before any
+  # TestFlight build (M6).
+  #
+  # fonts:
+  #   - family: HankenGrotesk
+  #     fonts:
+  #       - asset: assets/fonts/HankenGrotesk-VariableFont_wght.ttf
+  #       - asset: assets/fonts/HankenGrotesk-Italic-VariableFont_wght.ttf
+  #         style: italic
+  #   - family: Fraunces
+  #     fonts:
+  #       - asset: assets/fonts/Fraunces-VariableFont_SOFT,WONK,wght.ttf
+  #       - asset: assets/fonts/Fraunces-Italic-VariableFont_SOFT,WONK,wght.ttf
+  #         style: italic
+
   assets:
     - assets/sounds/
+    - assets/fonts/
 
   shaders:
     - shaders/orb.frag

@@ -1,0 +1,557 @@
+//! Gmail OAuth proxy — mezaam.com holds the `client_id` + `client_secret`,
+//! the Flutter client never sees them.
+//!
+//! ## Why this exists
+//!
+//! Users who sign in with Gmail directly (no Venmail account) need to
+//! complete Google's OAuth 2.0 Authorization Code + PKCE flow to obtain
+//! IMAP XOAUTH2 tokens. Google requires a registered `client_id` and a
+//! matching `client_secret` on the token exchange — shipping the secret
+//! in a mobile binary is a non-starter (Google revokes apps that leak
+//! secrets, and anyone can extract strings from an APK/IPA).
+//!
+//! The compromise: mezaam.com hosts the OAuth client app (registered
+//! with Google once, for the whole user base), and this module acts as
+//! a thin stateless proxy:
+//!
+//!   * `authorize`: client sends its PKCE code_challenge, we build the
+//!     Google authorization URL with mezaam.com's `client_id` baked in,
+//!     hand the URL back.
+//!   * `exchange`: client sends Google's auth `code` + PKCE
+//!     `code_verifier`; we POST to Google with our `client_secret`, get
+//!     back `access_token` + `refresh_token`, return both to the client.
+//!   * `refresh`: client sends its stored `refresh_token`; we refresh
+//!     with Google (same client_secret dance) and return a fresh
+//!     `access_token`.
+//!
+//! **Stateless**: the gateway never persists tokens. The client stores
+//! the refresh_token in its secure storage and uses the access_token
+//! directly against `imap.gmail.com:993` via SASL XOAUTH2. When mezaam
+//! eventually publishes its own first-party mobile OAuth client
+//! (requires full Google verification + sensitive-scope audit), this
+//! proxy layer can be deprecated without a client-side migration — the
+//! endpoints return tokens the same way either way.
+
+use std::env;
+
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Redirect},
+    Json,
+};
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Google's documented OAuth 2.0 endpoints. Pinned here rather than
+/// resolved at runtime because Google does not rotate these URLs.
+const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
+
+/// Mail scope — full `https://mail.google.com/` so IMAP XOAUTH2 works.
+/// `email` + `profile` so we can identify the account without a second
+/// round-trip. `offline` so we get a refresh_token on first consent.
+const GOOGLE_SCOPES: &str =
+    "https://mail.google.com/ https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
+
+/// Shared state: the cached OAuth client credentials + an HTTP client.
+/// Cloneable (cheap `Arc`-semantics inside `reqwest::Client`).
+#[derive(Clone)]
+pub struct OauthGoogleState {
+    pub client: reqwest::Client,
+    pub credentials: Option<GoogleCredentials>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GoogleCredentials {
+    pub client_id: String,
+    pub client_secret: String,
+    pub redirect_uri: String,
+}
+
+impl OauthGoogleState {
+    pub fn new() -> Self {
+        let credentials = GoogleCredentials::from_env();
+        if credentials.is_none() {
+            tracing::warn!(
+                "Google OAuth credentials not set \
+                 (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET / \
+                 GOOGLE_OAUTH_REDIRECT_URI); /v1/oauth/google/* will \
+                 return 503 until configured."
+            );
+        }
+        Self {
+            client: reqwest::Client::new(),
+            credentials,
+        }
+    }
+
+    fn credentials(&self) -> Result<&GoogleCredentials, OauthError> {
+        self.credentials
+            .as_ref()
+            .ok_or(OauthError::NotConfigured)
+    }
+}
+
+impl Default for OauthGoogleState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GoogleCredentials {
+    pub fn from_env() -> Option<Self> {
+        let client_id = env::var("GOOGLE_OAUTH_CLIENT_ID").ok()?;
+        let client_secret = env::var("GOOGLE_OAUTH_CLIENT_SECRET").ok()?;
+        let redirect_uri = env::var("GOOGLE_OAUTH_REDIRECT_URI").ok()?;
+        if client_id.is_empty() || client_secret.is_empty() || redirect_uri.is_empty() {
+            return None;
+        }
+        Some(Self {
+            client_id,
+            client_secret,
+            redirect_uri,
+        })
+    }
+}
+
+// ── Errors ─────────────────────────────────────────────────────────────
+
+#[derive(Debug, Error)]
+pub enum OauthError {
+    #[error(
+        "Google OAuth not configured on the gateway \
+         (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET / \
+         GOOGLE_OAUTH_REDIRECT_URI required)"
+    )]
+    NotConfigured,
+    #[error("invalid request: {0}")]
+    InvalidRequest(String),
+    #[error("upstream Google error: {0}")]
+    Upstream(String),
+    #[error("network error talking to Google: {0}")]
+    Network(#[from] reqwest::Error),
+}
+
+impl IntoResponse for OauthError {
+    fn into_response(self) -> axum::response::Response {
+        let status = match self {
+            Self::NotConfigured => StatusCode::SERVICE_UNAVAILABLE,
+            Self::InvalidRequest(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Upstream(_) => StatusCode::BAD_GATEWAY,
+            Self::Network(_) => StatusCode::BAD_GATEWAY,
+        };
+        (status, self.to_string()).into_response()
+    }
+}
+
+// ── authorize: hand back the Google consent URL ────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct AuthorizeRequest {
+    /// PKCE S256 challenge. The client MUST keep the corresponding
+    /// verifier local — without it the exchange call fails.
+    pub code_challenge: String,
+    /// Optional opaque client state; echoed back by Google unchanged.
+    pub state: Option<String>,
+    /// Optional login_hint (the user's email). Skips the account-picker
+    /// if Google has a matching session.
+    pub login_hint: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AuthorizeResponse {
+    pub authorization_url: String,
+}
+
+/// `POST /v1/oauth/google/authorize`
+///
+/// Builds the Google authorization URL with mezaam.com's client_id.
+/// Returns the URL so the client can open it in a system browser (the
+/// only browser that's allowed to hold cookies for accounts.google.com
+/// under Google's current mobile OAuth policy).
+pub async fn handle_authorize(
+    State(state): State<OauthGoogleState>,
+    Json(req): Json<AuthorizeRequest>,
+) -> Result<Json<AuthorizeResponse>, OauthError> {
+    if req.code_challenge.is_empty() {
+        return Err(OauthError::InvalidRequest(
+            "code_challenge is required (PKCE S256)".into(),
+        ));
+    }
+
+    let creds = state.credentials()?;
+
+    let mut url = reqwest::Url::parse(GOOGLE_AUTH_ENDPOINT)
+        .map_err(|e| OauthError::InvalidRequest(format!("bad auth endpoint: {e}")))?;
+
+    {
+        let mut qp = url.query_pairs_mut();
+        qp.append_pair("client_id", &creds.client_id);
+        qp.append_pair("redirect_uri", &creds.redirect_uri);
+        qp.append_pair("response_type", "code");
+        qp.append_pair("scope", GOOGLE_SCOPES);
+        qp.append_pair("access_type", "offline");
+        // Force consent so we reliably get a refresh_token on every first
+        // grant — Google only issues refresh_tokens on the first consent
+        // per (user, client) pair unless `prompt=consent` is present.
+        qp.append_pair("prompt", "consent");
+        qp.append_pair("include_granted_scopes", "true");
+        qp.append_pair("code_challenge", &req.code_challenge);
+        qp.append_pair("code_challenge_method", "S256");
+        if let Some(s) = &req.state {
+            qp.append_pair("state", s);
+        }
+        if let Some(h) = &req.login_hint {
+            qp.append_pair("login_hint", h);
+        }
+    }
+
+    Ok(Json(AuthorizeResponse {
+        authorization_url: url.to_string(),
+    }))
+}
+
+// ── exchange: code → tokens ────────────────────────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct ExchangeRequest {
+    pub code: String,
+    pub code_verifier: String,
+    /// Optional override of redirect_uri — must exactly match what the
+    /// authorize call used. Defaults to the server's configured value.
+    pub redirect_uri: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ExchangeResponse {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_in: i64,
+    pub token_type: String,
+    /// Included when the id_token contained one. Saves a round-trip to
+    /// Google's userinfo endpoint on first login.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    pub issuer: String,
+}
+
+/// Google's token endpoint returns snake_case; we deserialise into this
+/// shape first, then repackage for the client.
+#[derive(Debug, Deserialize)]
+struct GoogleTokenResponse {
+    access_token: String,
+    refresh_token: Option<String>,
+    expires_in: i64,
+    token_type: String,
+    id_token: Option<String>,
+}
+
+/// `POST /v1/oauth/google/exchange`
+///
+/// Exchanges the one-time auth `code` from Google for an access token +
+/// refresh token. The client holds both; the gateway never persists
+/// them.
+pub async fn handle_exchange(
+    State(state): State<OauthGoogleState>,
+    Json(req): Json<ExchangeRequest>,
+) -> Result<Json<ExchangeResponse>, OauthError> {
+    if req.code.is_empty() || req.code_verifier.is_empty() {
+        return Err(OauthError::InvalidRequest(
+            "code and code_verifier are required".into(),
+        ));
+    }
+
+    let creds = state.credentials()?;
+    let redirect_uri = req
+        .redirect_uri
+        .as_deref()
+        .unwrap_or(&creds.redirect_uri);
+
+    let params = [
+        ("client_id", creds.client_id.as_str()),
+        ("client_secret", creds.client_secret.as_str()),
+        ("code", req.code.as_str()),
+        ("code_verifier", req.code_verifier.as_str()),
+        ("grant_type", "authorization_code"),
+        ("redirect_uri", redirect_uri),
+    ];
+
+    let resp = state
+        .client
+        .post(GOOGLE_TOKEN_ENDPOINT)
+        .form(&params)
+        .send()
+        .await?;
+
+    let status = resp.status();
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        return Err(OauthError::Upstream(format!(
+            "status {status}: {body}"
+        )));
+    }
+
+    let tokens: GoogleTokenResponse = resp.json().await?;
+    let refresh_token = tokens.refresh_token.ok_or_else(|| {
+        OauthError::Upstream(
+            "Google did not return a refresh_token — retry with prompt=consent".into(),
+        )
+    })?;
+    let email = tokens.id_token.as_deref().and_then(extract_email_claim);
+
+    Ok(Json(ExchangeResponse {
+        access_token: tokens.access_token,
+        refresh_token,
+        expires_in: tokens.expires_in,
+        token_type: tokens.token_type,
+        email,
+        issuer: "google".into(),
+    }))
+}
+
+// ── refresh: refresh_token → new access_token ──────────────────────────
+
+#[derive(Debug, Deserialize)]
+pub struct RefreshRequest {
+    pub refresh_token: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RefreshResponse {
+    pub access_token: String,
+    pub expires_in: i64,
+    pub token_type: String,
+    /// Google sometimes rotates refresh_tokens on refresh; surfaced so
+    /// the client can persist the new one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+}
+
+/// `POST /v1/oauth/google/refresh`
+///
+/// Refreshes an access token using the stored refresh_token. The
+/// `client_secret` required by Google stays on the server — the client
+/// only ever holds the refresh_token itself.
+pub async fn handle_refresh(
+    State(state): State<OauthGoogleState>,
+    Json(req): Json<RefreshRequest>,
+) -> Result<Json<RefreshResponse>, OauthError> {
+    if req.refresh_token.is_empty() {
+        return Err(OauthError::InvalidRequest(
+            "refresh_token is required".into(),
+        ));
+    }
+
+    let creds = state.credentials()?;
+    let params = [
+        ("client_id", creds.client_id.as_str()),
+        ("client_secret", creds.client_secret.as_str()),
+        ("refresh_token", req.refresh_token.as_str()),
+        ("grant_type", "refresh_token"),
+    ];
+
+    let resp = state
+        .client
+        .post(GOOGLE_TOKEN_ENDPOINT)
+        .form(&params)
+        .send()
+        .await?;
+
+    let status = resp.status();
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        return Err(OauthError::Upstream(format!(
+            "status {status}: {body}"
+        )));
+    }
+
+    let tokens: GoogleTokenResponse = resp.json().await?;
+    Ok(Json(RefreshResponse {
+        access_token: tokens.access_token,
+        expires_in: tokens.expires_in,
+        token_type: tokens.token_type,
+        refresh_token: tokens.refresh_token,
+    }))
+}
+
+// ── helpers ────────────────────────────────────────────────────────────
+
+/// Pull the `email` claim from a Google id_token (JWT). We don't verify
+/// the signature here because the token came directly from Google over
+/// TLS on the token endpoint — tampering would require an active MITM
+/// who already owns a valid Google cert. If that's in the threat model,
+/// swap to `jsonwebtoken` crate with Google's published JWK set.
+fn extract_email_claim(id_token: &str) -> Option<String> {
+    let mut parts = id_token.split('.');
+    let _header = parts.next()?;
+    let payload_b64 = parts.next()?;
+    let payload = base64_url_decode(payload_b64)?;
+    let payload_str = std::str::from_utf8(&payload).ok()?;
+    let v: serde_json::Value = serde_json::from_str(payload_str).ok()?;
+    v.get("email")?.as_str().map(str::to_owned)
+}
+
+fn base64_url_decode(s: &str) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(s)
+        .ok()
+}
+
+impl axum::extract::FromRef<crate::app::AppState> for OauthGoogleState {
+    fn from_ref(s: &crate::app::AppState) -> Self {
+        s.oauth_google.clone()
+    }
+}
+
+// ── callback: Google → deep link redirect ──────────────────────────
+
+/// Query parameters Google appends to the callback redirect.
+#[derive(Debug, Deserialize)]
+pub struct CallbackQuery {
+    /// One-time authorization code to exchange for tokens.
+    pub code: Option<String>,
+    /// Opaque state we passed on the authorize URL (echoed back).
+    pub state: Option<String>,
+    /// Error code when the user denied consent or something went wrong.
+    pub error: Option<String>,
+    /// Human-readable error description Google sometimes includes.
+    pub error_description: Option<String>,
+}
+
+/// `GET /v1/oauth/google/callback`
+///
+/// Google redirects here after the user consents (or denies).
+///
+/// **Mobile / desktop path** (`Accept` does not include `text/html`):
+/// Issues a `307` redirect to `mezaam://oauth-callback?code=...` that
+/// `flutter_web_auth_2` intercepts via the OS deep-link router.
+///
+/// **Web path** (`Accept: text/html` — i.e. the popup Google opened):
+/// Returns a tiny HTML page that calls `window.opener.postMessage` with
+/// `{type: "meza-oauth", code}` and closes itself. The Flutter web app
+/// listens for this message in `web_oauth_web.dart`.
+pub async fn handle_callback(
+    headers: axum::http::HeaderMap,
+    Query(q): Query<CallbackQuery>,
+) -> impl IntoResponse {
+    // Detect browser: Google's redirect adds Accept: text/html.
+    let is_browser = headers
+        .get(axum::http::header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.contains("text/html"))
+        .unwrap_or(false);
+
+    if is_browser {
+        // Build the postMessage payload.
+        let (key, val) = if let Some(err) = &q.error {
+            ("error", err.as_str())
+        } else if let Some(code) = &q.code {
+            ("code", code.as_str())
+        } else {
+            ("error", "no_code")
+        };
+
+        // Escape the value so it's safe to embed in a JS string literal.
+        // Google codes are alphanumeric + /+= so this is trivially safe,
+        // but we replace the dangerous chars defensively.
+        let safe_val = val.replace('\\', "\\\\").replace('"', "\\\"");
+
+        let html = format!(
+            r#"<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Signing in to Meza…</title>
+<style>body{{background:#0b0705;color:#e8e0d8;font-family:system-ui,sans-serif;
+display:flex;align-items:center;justify-content:center;height:100vh;margin:0;}}
+p{{opacity:.6;font-size:14px;}}</style></head>
+<body><p>Signing in… this window will close automatically.</p>
+<script>
+(function(){{
+  var msg = {{type:"meza-oauth","{key}":"{safe_val}"}};
+  if(window.opener){{window.opener.postMessage(msg,"*");}}
+  setTimeout(function(){{window.close();}},500);
+}})();
+</script>
+</body>
+</html>"#,
+            key = key,
+            safe_val = safe_val,
+        );
+
+        tracing::debug!("oauth callback: web browser — returning postMessage HTML");
+        return (
+            StatusCode::OK,
+            [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
+            html,
+        )
+            .into_response();
+    }
+
+    // Mobile / desktop: build mezaam:// deep link.
+    let mut url = match reqwest::Url::parse("mezaam://oauth-callback") {
+        Ok(u) => u,
+        Err(e) => {
+            tracing::error!("oauth callback: failed to parse deep link base: {e}");
+            return (StatusCode::INTERNAL_SERVER_ERROR, "deep link init failed")
+                .into_response();
+        }
+    };
+
+    {
+        let mut pairs = url.query_pairs_mut();
+        if let Some(err) = &q.error {
+            pairs.append_pair("error", err);
+            if let Some(desc) = &q.error_description {
+                pairs.append_pair("error_description", desc);
+            }
+        } else if let Some(code) = &q.code {
+            pairs.append_pair("code", code);
+            if let Some(state) = &q.state {
+                pairs.append_pair("state", state);
+            }
+        } else {
+            pairs.append_pair("error", "no_code");
+            pairs.append_pair(
+                "error_description",
+                "Google returned neither a code nor an error",
+            );
+        }
+    }
+
+    tracing::debug!(deep_link = %url, "oauth callback: mobile — redirecting to deep link");
+    Redirect::temporary(url.as_str()).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn email_claim_extracted_from_synthetic_jwt() {
+        // {"email":"you@gmail.com"} base64url-encoded, with dummy header
+        // and empty signature. Good enough to exercise the claim path.
+        let header = "eyJhbGciOiJSUzI1NiJ9"; // {"alg":"RS256"}
+        let payload = "eyJlbWFpbCI6InlvdUBnbWFpbC5jb20ifQ"; // {"email":"you@gmail.com"}
+        let sig = "";
+        let jwt = format!("{header}.{payload}.{sig}");
+        assert_eq!(extract_email_claim(&jwt).as_deref(), Some("you@gmail.com"));
+    }
+
+    #[test]
+    fn email_claim_missing_returns_none() {
+        let header = "eyJhbGciOiJSUzI1NiJ9";
+        let payload = "eyJzdWIiOiIxMjMifQ"; // {"sub":"123"}
+        let jwt = format!("{header}.{payload}.");
+        assert_eq!(extract_email_claim(&jwt), None);
+    }
+
+    #[test]
+    fn not_configured_bubbles_when_env_missing() {
+        let s = OauthGoogleState {
+            client: reqwest::Client::new(),
+            credentials: None,
+        };
+        assert!(matches!(s.credentials(), Err(OauthError::NotConfigured)));
+    }
+}

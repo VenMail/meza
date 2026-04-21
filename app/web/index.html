@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Meza — your AI email companion. Get smart mail briefings, compose messages, and stay connected effortlessly.">
+  <meta property="og:title" content="Meza — AI email companion">
+  <meta property="og:description" content="Smart mail briefings, voice compose, and daily highlights. Download the app or try the web demo.">
+  <meta property="og:image" content="icons/Icon-512.png">
+  <meta name="theme-color" content="#0B0705">
+
+  <!-- iOS -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Meza">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <link rel="icon" type="image/png" href="favicon.png"/>
+  <title>Meza — AI email companion</title>
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    /* Loading screen — matches Meza's dark palette */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; background: #0B0705; }
+
+    #loading {
+      position: fixed; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      background: #0B0705; color: #F5EDE0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      gap: 20px; transition: opacity 0.4s ease;
+    }
+    #loading.hidden { opacity: 0; pointer-events: none; }
+
+    .loading-orb {
+      width: 72px; height: 72px; border-radius: 50%;
+      background: radial-gradient(circle at 38% 32%, #E8B87A, #C07840);
+      animation: breathe 3s ease-in-out infinite;
+      box-shadow: 0 0 32px rgba(192,120,64,0.3);
+    }
+    @keyframes breathe {
+      0%, 100% { transform: scale(0.96); opacity: 0.9; }
+      50%       { transform: scale(1.04); opacity: 1; }
+    }
+    .loading-label {
+      font-size: 13px; letter-spacing: 1.5px; text-transform: uppercase;
+      color: #9A8F82; font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <!-- Splash screen — hidden once Flutter boots -->
+  <div id="loading">
+    <div class="loading-orb"></div>
+    <span class="loading-label">meza</span>
+  </div>
+
+  <script>
+    // Hide the loading screen once Flutter is ready.
+    window.addEventListener('flutter-first-frame', function() {
+      var el = document.getElementById('loading');
+      if (el) {
+        el.classList.add('hidden');
+        setTimeout(function() { el.remove(); }, 500);
+      }
+    });
+  </script>
+
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

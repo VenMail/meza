@@ -150,13 +150,25 @@ impl Router {
                 output: resp.tokens.output,
             }),
             provider: Some(resp.provider),
+            // Router doesn't know the memory version — the Companion
+            // stamps it after memory retrieval. Leaving None here keeps
+            // the router memory-agnostic.
+            memory_version: None,
         };
 
-        // Write back to L1 only when intent permits caching. Router never
-        // writes to L2 from a live turn (docs/02-cache-architecture.md).
+        // Write back on cacheable intents.
+        //
+        //   * L1: always — exact-text repeat is the most valuable hit.
+        //   * L3: user-scoped; memory_version tagged from the request so
+        //     subsequent forget/capture bumps invalidate automatically.
+        //   * L2: NEVER from a live turn (docs/02-cache-architecture.md).
+        //     The curator's offline pipeline is the only L2 write path.
         if intent.cacheable() {
             let key = l1_key(req);
             self.l1.put(key, turn.clone()).await;
+            self.l3
+                .put(req.user_id, &req.text, turn.clone(), req.memory_version)
+                .await;
         }
 
         Ok(turn)

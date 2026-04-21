@@ -57,3 +57,14 @@ logs/
 .terraform/
 *.tfstate
 *.tfstate.*
+
+# Mezaam release signing — keep secrets out of the repo.
+app/android/key.properties
+app/android/keystores/*.jks
+app/android/keystores/*.keystore
+
+
+# Mezaam production env — never commit populated
+deploy/brainpad/mezaam-gateway.env
+deploy/brainpad/*.env
+!deploy/brainpad/*.env.example

@@ -9,8 +9,12 @@
 //! allocation-light on the hot path and every layer carries explicit
 //! never-cache guards for emotional and outreach turns.
 
+pub mod prefetch;
 pub mod provider;
 pub mod router;
 
-pub use provider::{ChatMessage, LlmProvider, MockProvider, ProviderError, ProviderResponse, Role};
+pub use prefetch::{PrefetchCaps, PrefetchHypothesis, PrefetchScheduler, ScheduleOutcome};
+pub use provider::{
+    ChatMessage, GroqProvider, LlmProvider, MockProvider, ProviderError, ProviderResponse, Role,
+};
 pub use router::{Router, RouterConfig};

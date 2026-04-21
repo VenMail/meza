@@ -61,6 +61,41 @@ jobs:
           done
           exit $fail
 
+      - name: Forbidden ingest dependencies (M3 compliance)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # docs/10-non-goals.md forbids these. The check runs over Go modules
+          # and Python scripts; app/ is Flutter and uses pub.dev, so it has no
+          # equivalent surface for these. Matches on go.mod, go.sum, and
+          # *.go imports.
+          forbidden='whatsmeow|baileys|whatsapp-web|telethon|pyrogram|xelaj/mtproto|gotd/td|playwright-community/playwright-go|chromedp/chromedp'
+          matches=$(git grep -nIE "$forbidden" -- \
+            'workers/**/go.mod' 'workers/**/go.sum' 'workers/**/*.go' \
+            ':!workers/common/forbidden.go' \
+            ':!workers/**/doc.go' || true)
+          if [ -n "$matches" ]; then
+            echo "::error::Forbidden ingest dependency referenced:"
+            echo "$matches"
+            echo ""
+            echo "docs/10-non-goals.md forbids unofficial WhatsApp / Telegram /"
+            echo "scraping clients. Use official APIs with explicit consent."
+            exit 1
+          fi
+
+      - name: No plaintext memory columns in migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          # infra/migrations/README.md commits to this check.
+          matches=$(git grep -nIiE 'plaintext_memory|memory_plaintext' -- \
+            'infra/migrations/**' || true)
+          if [ -n "$matches" ]; then
+            echo "::error::plaintext memory column in migrations:"
+            echo "$matches"
+            exit 1
+          fi
+
   latency-harness:
     name: Latency harness (fitness function)
     runs-on: ubuntu-latest
@@ -88,11 +123,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Run cache harness (if present)
-        shell: bash
-        run: |
-          if [ -d tools/cache-harness ]; then
-            cargo run -q --manifest-path tools/cache-harness/Cargo.toml --release -- --budgets tools/budgets.toml
-          else
-            echo "::notice::cache-harness not yet implemented; skipping (tracked for M2)"
-          fi
+      - name: Run cache harness
+        run: cargo run -q --manifest-path tools/cache-harness/Cargo.toml --release -- --budgets tools/budgets.toml --gate steady
+
+  go-workers:
+    name: Go workers (build + test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: go vet
+        working-directory: workers
+        run: go vet ./...
+      - name: go test
+        working-directory: workers
+        run: go test ./...

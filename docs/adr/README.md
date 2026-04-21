@@ -34,3 +34,7 @@ Every architectural decision in Mezaam is recorded here. ADRs are immutable once
 - [0005 — Cloud-default LLM; on-device post-v1](0005-cloud-default-ondevice-later.md)
 - [0006 — Memory-quiz recovery (no seed phrase)](0006-memory-quiz-recovery.md)
 - [0007 — Two curated voice identities](0007-two-voice-identities.md)
+- [0008 — Postgres 16 + pgvector + Apache AGE for the memory spine](0008-pgvector-age.md)
+- [0009 — `bge-small-en-v1.5` as the default memory embedder](0009-embedder-bge-small.md)
+- [0010 — On-device PII redaction: Presidio patterns + distilled BERT NER](0010-ondevice-pii-redaction.md)
+- [0011 — Automerge-RS for the local CRDT memory cache](0011-automerge-crdt.md)

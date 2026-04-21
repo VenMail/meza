@@ -129,6 +129,27 @@ class MezaTypography {
     ),
   );
 
+  // --- Convenience getters that mirror the TextTheme slots ------------
+  // Code in the wider app was written against `MezaTypography.bodyLarge`
+  // / `.labelMedium` / etc. These getters resolve to the exact same
+  // styles the theme uses, so callers don't need a BuildContext.
+
+  static TextStyle get displayLarge => textTheme.displayLarge!;
+  static TextStyle get displayMedium => textTheme.displayMedium!;
+  static TextStyle get displaySmall => textTheme.displaySmall!;
+  static TextStyle get headlineLarge => textTheme.headlineLarge!;
+  static TextStyle get headlineMedium => textTheme.headlineMedium!;
+  static TextStyle get headlineSmall => textTheme.headlineSmall!;
+  static TextStyle get titleLarge => textTheme.titleLarge!;
+  static TextStyle get titleMedium => textTheme.titleMedium!;
+  static TextStyle get titleSmall => textTheme.titleSmall!;
+  static TextStyle get bodyLarge => textTheme.bodyLarge!;
+  static TextStyle get bodyMedium => textTheme.bodyMedium!;
+  static TextStyle get bodySmall => textTheme.bodySmall!;
+  static TextStyle get labelLarge => textTheme.labelLarge!;
+  static TextStyle get labelMedium => textTheme.labelMedium!;
+  static TextStyle get labelSmall => textTheme.labelSmall!;
+
   /// Memory content style — Fraunces with optional SOFT axis
   static TextStyle memoryContent({
     double size = 20,

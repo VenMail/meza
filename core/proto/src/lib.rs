@@ -4,6 +4,13 @@
 //! (later) outreach. Serde-serializable so they can also travel over the
 //! WSS/WebRTC wire or into OpenTelemetry span attributes.
 
+pub mod consent;
+
+pub use consent::{
+    Channel, ConsentGrant, ConsentGrantId, DataType, IngestBatch, IngestBatchId, IngestStatus,
+    PersonRef,
+};
+
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -50,6 +57,14 @@ pub enum Intent {
     Outreach,
     /// Meta ("what can you do"). Eligible for L2.
     Meta,
+    /// Asks about professional trajectory, career history, or career advice.
+    /// Routed through the growth engine; user-scoped cache only (career data
+    /// is never shared across users at L2).
+    CareerQuery,
+    /// Asks for a growth recommendation or daily action plan. Always L5/L6
+    /// (requires fresh synthesis of career timeline + social + persona);
+    /// never cached.
+    GrowthQuery,
     /// Fallback.
     Unknown,
 }
@@ -64,9 +79,10 @@ impl Intent {
     /// Whether a turn of this intent is cacheable at all.
     ///
     /// Emotional turns are never cached — see `docs/02-cache-architecture.md`.
+    /// GrowthQuery is never cached because recommendations must be fresh.
     #[must_use]
     pub const fn cacheable(self) -> bool {
-        !matches!(self, Self::Emotional | Self::Outreach)
+        !matches!(self, Self::Emotional | Self::Outreach | Self::GrowthQuery)
     }
 }
 
@@ -141,6 +157,19 @@ pub struct TurnResponse {
     pub tokens: Option<TokenCounts>,
     /// Which provider served this turn (None for cache hits).
     pub provider: Option<String>,
+    /// The user's current memory version at the moment this response
+    /// was produced. Clients re-use this as the `memory_version` on
+    /// subsequent [`TurnRequest`]s; the L3 cache rejects reads whose
+    /// version is below the user's current value, making this the
+    /// invalidation side-channel described in
+    /// [`docs/02-cache-architecture.md`](../../docs/02-cache-architecture.md).
+    ///
+    /// `None` means "unknown" — for example, a turn that short-circuited
+    /// before touching memory (L0 wake, L4 template) may not have a
+    /// fresh version stamp. Callers treat `None` as "keep whatever you
+    /// had before".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_version: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]

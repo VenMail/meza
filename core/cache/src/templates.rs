@@ -69,6 +69,10 @@ fn canned(text: &str) -> TemplateMatch {
             cost_usd: 0.0,
             tokens: None,
             provider: None,
+            // Templates are memory-agnostic — no version stamp; the
+            // companion stamps the current version onto the response at
+            // assembly time when it's available.
+            memory_version: None,
         },
     }
 }

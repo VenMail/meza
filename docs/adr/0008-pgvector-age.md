@@ -6,7 +6,7 @@
 
 ## Context
 
-M2 ships the memory spine ([`../12-m2-scope.md`](../12-m2-scope.md)). Memories are both:
+M2 ships the memory spine ([`../13-m2-scope.md`](../13-m2-scope.md)). Memories are both:
 
 1. **Semantic** — embedding-nearest-neighbor retrieval against the user's past.
 2. **Relational** — people and their closeness to each other (friend-of-friend, cadence, family ties).
@@ -49,6 +49,6 @@ Embeddings are always computed on-device over **already-redacted** text ([ADR 00
 
 ## Links
 
-- Spec: [`../12-m2-scope.md`](../12-m2-scope.md)
+- Spec: [`../13-m2-scope.md`](../13-m2-scope.md)
 - Architecture: [`../01-architecture.md`](../01-architecture.md)
 - Related: [ADR 0004](0004-bert-semantic-cache.md), [ADR 0009](0009-embedder-bge-small.md)

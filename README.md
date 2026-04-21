@@ -28,6 +28,9 @@ Every contributor (human or agent) **must** read these before making non-trivial
 - [`docs/10-non-goals.md`](docs/10-non-goals.md) — explicit non-goals
 - [`docs/11-ui-ux-brief.md`](docs/11-ui-ux-brief.md) — UI/UX design brief (2028-feel)
 - [`docs/12-milestones.md`](docs/12-milestones.md) — M1–M6 roadmap and deliverables
+- [`docs/13-m2-scope.md`](docs/13-m2-scope.md) — M2 memory-spine deep scope (contracts + invariants)
+- [`docs/adr/0012-zipformer-sherpa-stt.md`](docs/adr/0012-zipformer-sherpa-stt.md) — On-device STT: Zipformer-Small + memory-sourced hotwords
+- [`docs/adr/0013-closeness-cadence-emergent-scheduler.md`](docs/adr/0013-closeness-cadence-emergent-scheduler.md) — M4 closeness scoring + emergent nudges
 - [`docs/adr/`](docs/adr/) — Architecture Decision Records
 
 ## Layout
@@ -35,9 +38,24 @@ Every contributor (human or agent) **must** read these before making non-trivial
 ```
 app/        Flutter client (iOS + Android v1)
 core/       Rust realtime/API core (Axum + ffi)
+  ├─ proto/      shared types (turn + consent wire types)
+  ├─ cache/      L0–L4 cache ladder
+  ├─ router/     L5/L6 dispatch + prefetch scheduler
+  ├─ memory/     M2 memory spine (store, graph, redaction invariant)
+  ├─ companion/  memory-retrieval + router orchestration
+  ├─ stt/        S-1/S0/S1/S3 STT layer ladder (ADR 0012)
+  ├─ relationships/ M4 closeness + cadence + emergent scheduler (ADR 0013)
+  ├─ outreach/   M4 consent-gated drafts + WhatsApp Cloud adapter
+  └─ gateway/    HTTP surface (/v1/turn, /v1/memory/*, /v1/relationships/*, /v1/outreach/*)
 workers/    Go batch workers (ingest, scheduling)
-infra/      Deployment (Fly.io / Terraform)
-tools/      Dev scripts, codegen
+  ├─ common/     consent + ingest shared types
+  ├─ gmail/      M3 Gmail (restricted OAuth, label-filtered)
+  ├─ waimport/   M3 WhatsApp chat-export parser
+  ├─ photo/      M3 photo-library coordinator
+  ├─ embedder/   rolling embedder-upgrade coordinator
+  └─ scheduler/  M4 midnight day-roll + suppression pruning
+infra/      Deployment (Fly.io / Terraform) + SQL migrations
+tools/      Dev scripts, codegen, harnesses (latency/cost/cache)
 docs/       Canonical docs + ADRs
 ```
 
@@ -45,9 +63,21 @@ docs/       Canonical docs + ADRs
 
 **M0 — Foundations COMPLETE.** Cargo workspace, CI, docs, ADRs, and Flutter UI scaffold. M1 UI slice (`v0.1.0-m1-flutter`) delivered as part of foundations.
 
-**Next: M1 — Voice Core & Cache Spine (5 weeks).** STT/TTS streaming, avatar with barge-in, cache L0–L4 online.
+**M1 — Voice Core & Cache Spine (server-side complete).** Real (not noop) L2 global cache with allowlist + PII filter, real L3 user-scoped cache with `memory_version` validation + TTL, real speculative prefetch with a working warming path that writes back through L1/L3. Router dispatch (L0 intent → L1 exact → L2 global → L3 user → L4 templates → L5 fast → L6 deep) wired end-to-end. Audio pipeline + BERT-tiny intent classifier + real STT/TTS providers land behind the existing traits as the device work completes.
 
-See [`docs/12-milestones.md`](docs/12-milestones.md) for full M0–M7 roadmap aligned with original plan.
+**M2 — Memory Spine (server-side complete).** `core/memory/` with real in-memory `MemoryStore` + `InMemoryPeopleGraph` + redaction invariant guard, `core/companion/` retrieval-augmented orchestrator that stamps `memory_version` onto every response, HTTP surface (`/v1/memory/*`), and infra migrations (`0002_memory_spine.sql`, `0003_people_graph.sql`). Flutter-side redaction pipeline + Automerge CRDT cache remain open.
+
+**M2-adjacent: STT architecture pinned.** [ADR 0012](docs/adr/0012-zipformer-sherpa-stt.md) commits v1 to Zipformer-Small via `sherpa-onnx` with five layers (audio fingerprint → intent → decoder + hotwords from memory graph → optional personal adapter → spectral-subtraction barge-in). `core/stt/` ships the traits + pure-Rust S-1/S3 reference impls; decoder itself bundles in the Flutter client.
+
+**M3 — Ingest (server-side complete).** Go workers under `workers/`: `gmail/` with real metadata extraction + swappable `MessageSource` transport, `waimport/` parser, `photo/` coordinator, `embedder/` migration planner — all with fail-closed consent checks. Shared types in `workers/common/`, CI-enforced forbidden-dep list (`whatsmeow`, `mtproto`, `baileys`, …), consent/ingest Postgres schema (`0004_consent_ingest.sql`).
+
+**M4 — Relationships & Outreach (server + mobile UI complete).** [ADR 0013](docs/adr/0013-closeness-cadence-emergent-scheduler.md) pins the algorithms. `core/relationships/` ships the closeness scorer (R/D/P/C weighted blend), median-gap cadence learner, and the emergent (never cron) scheduler with per-session/day caps + 24h suppression. `core/outreach/` is the single crate allowed to reach outbound messaging. `workers/scheduler/` runs the midnight day-roll + suppression prune. Flutter ships nudge banner + draft composer + first-contact handshake + outreach history + voice-note recorder.
+
+**M5 — Immersive Loop Polish (server + mobile UI + runbooks complete).** Resurfacing engine (`core/companion/resurfacing.rs`) + daily-check-in planner (`core/companion/checkin.rs`) + `/v1/checkin/plan` + `/v1/resurface`. Flutter: memory timeline (Fraunces SOFT axis), resurface card, daily-check-in surface, 60-sec onboarding wow flow. Field-test protocol + interview-prompt library in [`docs/runbooks/`](docs/runbooks/).
+
+**M6 — Memory-Quiz Recovery + Closed Beta (server + mobile UI + runbooks complete).** `core/recovery/` crate with quiz generator (MCQ + free-text, decoys from person graph, 90-day fact suppression), per-device rate limiter (3/24h), pure-Rust GF(2⁸) Shamir secret sharing, 2-of-3 social recovery, GDPR export + hard-delete. Gateway routes `/v1/recovery/*` + `/v1/compliance/*`. Flutter recovery setup + quiz screen + settings + forget-all + failure banner + app shell with pull-up memories/outreach/settings sheets. On-device AES-256-GCM E2EE wrapper + Presidio-shaped PII redaction regex pass. Sentry wiring gated on a compile-time DSN. [`docs/runbooks/incident-response.md`](docs/runbooks/incident-response.md) defines the P0-P3 ladder + 72h breach notification.
+
+See [`docs/12-milestones.md`](docs/12-milestones.md) for the full M0–M7 roadmap with shipped/outstanding status per item.
 
 ## License
 
