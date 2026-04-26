@@ -1,35 +1,28 @@
-//! Briefings — personality profiling + 3-card newscaster flash briefings.
+//! Briefings — personality profiling + multi-pass intelligence pipeline.
 //!
-//! The flow:
+//! Production path: `pipeline::run` — full 7-pass pipeline with MIME body
+//! extraction, PDF/DOCX/PPTX attachment reading, link fetching, relationship
+//! mapping, recursive summarisation, and caveman-style card generation.
 //!
-//!   1. **Personality** — given ≥20 emails, filter out obvious news /
-//!      newsletters / promo / noise via `mezaam_triage::classify`, keep
-//!      the most-recent ~20 "important" threads plus the most-recent 40
-//!      raw emails, send to an `LlmProvider` to produce a short
-//!      markdown "personality.md" about the user.
-//!
-//!   2. **Flashcards** — given the personality markdown + the 20 most
-//!      recent emails, ask the LLM to produce exactly three spoken
-//!      briefings (news, relationships, career). Newscaster tone: meat
-//!      first, no intros, no hedging.
-//!
-//!   3. **Ask-about-card** — the user can hold the mic on any card and
-//!      ask a follow-up. We pass the card + the question + personality
-//!      to the LLM and return a short spoken answer.
-//!
-//! The crate is pure: it owns prompts and JSON parsing, but not HTTP.
-//! The gateway fetches email from Venmail/Gmail, adapts into
-//! [`EmailLite`], and calls these entry points.
+//! Fallback path: `generate_flashcards` — single LLM call for pre-supplied
+//! emails (testing, Venmail-sourced).
 
-pub mod personality;
+pub mod attachment_extract;
+pub mod body_extract;
 pub mod flashcards;
+pub mod ics;
+pub mod link_fetch;
+pub mod passes;
+pub mod personality;
+pub mod pipeline;
+pub mod redact;
 pub mod types;
 
-pub use flashcards::{ask_about_card, generate_flashcards, BriefingCategory, BriefingCard, BriefingSet};
+pub use flashcards::{ask_about_card, generate_flashcards, BriefingCard, BriefingCategory, BriefingSet};
 pub use personality::{build_personality, PersonalityDoc};
-pub use types::EmailLite;
+pub use types::{EmailEnvelope, EmailLite};
 
-/// Errors returned by briefing functions. Never leaks raw LLM payloads.
+/// Errors returned by briefing functions.
 #[derive(Debug, thiserror::Error)]
 pub enum BriefingsError {
     #[error("LLM provider error: {0}")]

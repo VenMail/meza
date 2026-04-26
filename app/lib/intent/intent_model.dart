@@ -52,6 +52,21 @@ class SearchIntent extends MezaIntent {
 /// Stop listening; mute / sleep the companion.
 class SleepIntent extends MezaIntent {}
 
+/// Run a skill from the skills framework (discover opportunities, send
+/// WhatsApp DM, help apply for a job, ...). [skillId] is the stable
+/// dotted id registered on the server; [input] is the JSON-compatible
+/// payload matching that skill's manifest input schema.
+class SkillInvocationIntent extends MezaIntent {
+  final String skillId;
+  final Map<String, dynamic> input;
+  final String? spoken;
+  const SkillInvocationIntent({
+    required this.skillId,
+    this.input = const {},
+    this.spoken,
+  });
+}
+
 // ── Conversation fall-through ─────────────────────────────────────────────────
 
 /// Plain conversational turn — sent verbatim to /v1/turn.
@@ -82,6 +97,7 @@ String intentLabel(MezaIntent intent) {
         personName != null ? 'message $personName' : 'compose message',
     SearchIntent(:final query) => 'search for "$query"',
     SleepIntent()          => 'go to sleep',
+    SkillInvocationIntent(:final skillId) => 'run $skillId',
     ConversationIntent()   => 'chat with Meza',
     AmbiguousIntent()      => '…',
   };

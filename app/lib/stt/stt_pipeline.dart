@@ -1,25 +1,14 @@
-// Mezaam STT pipeline — the complete voice-input stack.
+// Mezaam STT pipeline — realtime streaming edition.
 //
-// Three-tier architecture:
-//
-//   Tier 1 – Hold-to-record + VAD feedback
-//     The user holds the mic button; VadDetector polls amplitude during
-//     the recording and drives the character animation via [onAmplitude].
-//
-//   Tier 2 – Local classifier (fast, offline)
-//     For short utterances (≤ 2.5 s) the Groq transcript is first fed
-//     through [LocalClassifier]. If confidence ≥ 0.75 the result is
-//     returned immediately (zero extra cloud round-trips for commands).
-//
-//   Tier 3 – Full NLP via Groq + classification
-//     Long utterances, or anything the local classifier cannot confidently
-//     resolve, fall through to Groq Whisper. The transcript is then
-//     classified by [LocalClassifier] (which can still match commands in
-//     longer speech), falling back to [ConversationIntent] as the default.
+// Threads partial + final transcripts from the gateway relay into the
+// app's state machine. Finals are classified by [LocalClassifier];
+// anything the classifier cannot confidently resolve becomes a
+// [ConversationIntent].
 //
 // UI contract (use via [SttPipeline.stateStream]):
 //   idle          → show mic button, character in default mood
-//   listening     → character in listening pose, amplitude drives bob
+//   listening     → character in listening pose, amplitude drives bob,
+//                   [partialTranscript] updates live for captions
 //   processing    → character in thinking pose, contextLabel shown
 //   result        → intent emitted on [intentStream], back to idle
 //
@@ -30,30 +19,27 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../diag/voice_latency.dart';
 import '../intent/intent_model.dart';
-import 'groq_stt.dart';
 import 'local_classifier.dart';
-import 'vad_detector.dart';
-
-// ── Pipeline state ────────────────────────────────────────────────────────────
+import 'rt_stt_client.dart';
 
 enum SttPhase { idle, listening, processing }
 
 @immutable
 class SttPipelineState {
   final SttPhase phase;
-
-  /// Shown in the caption area while processing. null = nothing shown.
   final String? contextLabel;
-
-  /// Normalised amplitude 0..1, for character animation. Only meaningful
-  /// during [SttPhase.listening].
   final double amplitude;
+  final String partialTranscript;
+  final String? backend;
 
   const SttPipelineState({
     this.phase = SttPhase.idle,
     this.contextLabel,
     this.amplitude = 0,
+    this.partialTranscript = '',
+    this.backend,
   });
 
   SttPipelineState copyWith({
@@ -61,11 +47,15 @@ class SttPipelineState {
     String? contextLabel,
     bool clearLabel = false,
     double? amplitude,
+    String? partialTranscript,
+    String? backend,
   }) =>
       SttPipelineState(
         phase: phase ?? this.phase,
         contextLabel: clearLabel ? null : (contextLabel ?? this.contextLabel),
         amplitude: amplitude ?? this.amplitude,
+        partialTranscript: partialTranscript ?? this.partialTranscript,
+        backend: backend ?? this.backend,
       );
 
   @override
@@ -73,108 +63,98 @@ class SttPipelineState {
       other is SttPipelineState &&
       other.phase == phase &&
       other.contextLabel == contextLabel &&
-      other.amplitude == amplitude;
+      other.amplitude == amplitude &&
+      other.partialTranscript == partialTranscript &&
+      other.backend == backend;
 
   @override
-  int get hashCode => Object.hash(phase, contextLabel, amplitude);
+  int get hashCode =>
+      Object.hash(phase, contextLabel, amplitude, partialTranscript, backend);
 }
 
-// ── Pipeline ──────────────────────────────────────────────────────────────────
-
-/// Milliseconds below which we try the local classifier first.
-const _shortMs = 2500;
-
 class SttPipeline {
-  SttPipeline({this.contextHint = ''});
+  SttPipeline({required this.gatewayBaseUrl, this.contextHint = ''});
 
-  /// Current app context for the local classifier (e.g. 'shell.idle').
+  final String gatewayBaseUrl;
   String contextHint;
 
-  final _stateCtrl  = StreamController<SttPipelineState>.broadcast();
+  final _stateCtrl = StreamController<SttPipelineState>.broadcast();
   final _intentCtrl = StreamController<MezaIntent>.broadcast();
+  final _amplitudeCtrl = StreamController<double>.broadcast();
 
-  Stream<SttPipelineState> get stateStream  => _stateCtrl.stream;
-  Stream<MezaIntent>       get intentStream => _intentCtrl.stream;
+  Stream<SttPipelineState> get stateStream => _stateCtrl.stream;
+  Stream<MezaIntent> get intentStream => _intentCtrl.stream;
+
+  /// Amplitude stream exposed for the mic-hot ring and barge-in VAD.
+  Stream<double> get amplitudeStream => _amplitudeCtrl.stream;
 
   SttPipelineState get currentState => _state;
 
-  SttPipelineState _state     = const SttPipelineState();
-  final _groq       = GroqStt();
+  SttPipelineState _state = const SttPipelineState();
   final _classifier = LocalClassifier();
-  VadDetector? _vad;
-  bool _disposed    = false;
-  bool _recording   = false;
+  RtSttClient? _client;
+  StreamSubscription<SttEvent>? _eventsSub;
+  StreamSubscription<double>? _ampSub;
+  String _latestFinal = '';
+  bool _disposed = false;
 
-  // ── Public API ─────────────────────────────────────────────────────────────
-
-  /// Begin recording. Attaches a [VadDetector] for amplitude feedback.
-  /// Idempotent while already recording.
   Future<void> recordStart() async {
-    if (_disposed || _recording) return;
+    if (_disposed || _client != null) return;
+    _latestFinal = '';
+    VoiceLatencyTracker.instance.micStart();
 
-    await _groq.start();
-    if (!_groq.isRecording) {
-      debugPrint('stt_pipeline: start failed (no permission?)');
-      return;
-    }
-    _recording = true;
+    final client = RtSttClient(gatewayBaseUrl: gatewayBaseUrl);
+    _client = client;
 
-    // Attach VAD to the active recorder for amplitude feedback.
-    _vad = VadDetector(
-      recorder: _groq.recorder,
-      onAmplitude: (dBFS) {
-        // Map [-60, 0] dBFS → [0, 1] normalised.
-        final norm = ((dBFS + 60) / 60).clamp(0.0, 1.0);
-        if (_state.phase == SttPhase.listening) {
-          _pushState(_state.copyWith(amplitude: norm));
-        }
-      },
-    );
-    _vad!.start();
+    _eventsSub = client.events.listen(_onEvent);
+    _ampSub = client.amplitude.listen((d) {
+      // Map [-60, 0] dBFS → [0, 1] normalised.
+      final norm = ((d + 60) / 60).clamp(0.0, 1.0);
+      if (!_amplitudeCtrl.isClosed) _amplitudeCtrl.add(norm);
+      if (_state.phase == SttPhase.listening) {
+        _pushState(_state.copyWith(amplitude: norm));
+      }
+    });
 
-    _pushState(const SttPipelineState(phase: SttPhase.listening));
+    _pushState(const SttPipelineState(
+      phase: SttPhase.listening,
+      partialTranscript: '',
+    ));
+    await client.start();
   }
 
-  /// Stop recording, run STT + intent classification, emit intent.
   Future<void> recordStop() async {
-    if (_disposed || !_recording) return;
-    _recording = false;
-
-    _vad?.stop();
-    _vad = null;
-
-    final started = DateTime.now();
-    _pushState(const SttPipelineState(
+    if (_disposed || _client == null) return;
+    final client = _client!;
+    _pushState(_state.copyWith(
       phase: SttPhase.processing,
-      contextLabel: '…',
+      contextLabel: 'thinking…',
+      amplitude: 0,
     ));
 
-    final transcript = await _groq.stopAndTranscribe();
+    await client.stop();
+    // Give the relay ~2s to flush the final frame.
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
+    await _shutdownClient();
     if (_disposed) return;
 
-    if (transcript == null || transcript.trim().isEmpty) {
+    final transcript = _latestFinal.trim();
+    if (transcript.isEmpty) {
       _pushState(const SttPipelineState(phase: SttPhase.idle));
       return;
     }
-
-    final elapsed = DateTime.now().difference(started).inMilliseconds +
-        _groq.lastRecordingDurationMs;
-
-    final label = elapsed > _shortMs ? 'looking it up…' : 'thinking…';
-    _pushState(_state.copyWith(phase: SttPhase.processing, contextLabel: label));
 
     final local = _classifier.classify(transcript, contextHint: contextHint);
     final intent = (local.isConfident && local.intent != null)
         ? local.intent!
         : ConversationIntent(transcript);
 
+    VoiceLatencyTracker.instance.finalIntent();
     _intentCtrl.add(intent);
     _pushState(const SttPipelineState(phase: SttPhase.idle));
   }
 
-  /// Feed an already-transcribed string directly into the classifier.
-  /// Used on web where the Web Speech API provides the transcript
-  /// and we skip the record → Groq-STT step entirely.
+  /// Inject an already-transcribed string directly into the classifier.
   Future<void> submitTranscript(String transcript) async {
     if (_disposed) return;
     if (transcript.trim().isEmpty) return;
@@ -184,7 +164,6 @@ class SttPipeline {
       contextLabel: 'thinking…',
     ));
 
-    // Tiny async gap so the UI state update renders before we classify.
     await Future<void>.delayed(Duration.zero);
     if (_disposed) return;
 
@@ -193,28 +172,64 @@ class SttPipeline {
         ? local.intent!
         : ConversationIntent(transcript);
 
+    VoiceLatencyTracker.instance.finalIntent();
     _intentCtrl.add(intent);
     _pushState(const SttPipelineState(phase: SttPhase.idle));
   }
 
-  /// Cancel an in-progress recording without emitting an intent.
   Future<void> cancel() async {
-    _recording = false;
-    _vad?.stop();
-    _vad = null;
-    await _groq.cancel();
+    try {
+      await _client?.cancel();
+    } catch (_) {}
+    await _shutdownClient();
     _pushState(const SttPipelineState(phase: SttPhase.idle));
   }
 
   Future<void> dispose() async {
     _disposed = true;
-    _vad?.dispose();
-    await _groq.dispose();
-    if (!_stateCtrl.isClosed)  await _stateCtrl.close();
+    await _shutdownClient();
+    if (!_stateCtrl.isClosed) await _stateCtrl.close();
     if (!_intentCtrl.isClosed) await _intentCtrl.close();
+    if (!_amplitudeCtrl.isClosed) await _amplitudeCtrl.close();
   }
 
-  // ── Helpers ────────────────────────────────────────────────────────────────
+  // ── internals ───────────────────────────────────────────────────────
+
+  void _onEvent(SttEvent ev) {
+    switch (ev.kind) {
+      case SttEventKind.ready:
+        _pushState(_state.copyWith(backend: ev.backend));
+        break;
+      case SttEventKind.partial:
+        VoiceLatencyTracker.instance.firstPartial();
+        if (_state.phase == SttPhase.listening) {
+          _pushState(_state.copyWith(partialTranscript: ev.text));
+        }
+        break;
+      case SttEventKind.finalResult:
+        _latestFinal = ev.text;
+        if (_state.phase == SttPhase.listening) {
+          _pushState(_state.copyWith(partialTranscript: ev.text));
+        }
+        break;
+      case SttEventKind.error:
+        debugPrint('stt_pipeline: error ${ev.errorMessage}');
+        break;
+      case SttEventKind.closed:
+        break;
+    }
+  }
+
+  Future<void> _shutdownClient() async {
+    await _eventsSub?.cancel();
+    _eventsSub = null;
+    await _ampSub?.cancel();
+    _ampSub = null;
+    try {
+      await _client?.dispose();
+    } catch (_) {}
+    _client = null;
+  }
 
   void _pushState(SttPipelineState s) {
     if (_disposed) return;

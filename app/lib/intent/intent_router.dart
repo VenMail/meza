@@ -33,6 +33,10 @@ typedef ComposeCallback = void Function(String? personName);
 /// Callback type for search — receives the extracted query.
 typedef SearchCallback = void Function(String query);
 
+/// Callback type for a skill invocation — receives the full intent so
+/// the handler can decide consent + UI flow.
+typedef SkillInvocationCallback = void Function(SkillInvocationIntent intent);
+
 class IntentRouter {
   const IntentRouter({
     required this.context,
@@ -42,6 +46,7 @@ class IntentRouter {
     this.onCompose,
     this.onSearch,
     this.onSleep,
+    this.onInvokeSkill,
   });
 
   final BuildContext context;
@@ -64,6 +69,10 @@ class IntentRouter {
   /// Puts Meza to sleep / returns to ambient.
   final FeatureCallback? onSleep;
 
+  /// Voice-invoked skill. The shell typically calls
+  /// `GatewayClient.invokeSkill` and narrates progress via [speak].
+  final SkillInvocationCallback? onInvokeSkill;
+
   // ── Public API ────────────────────────────────────────────────────
 
   void dispatch(MezaIntent intent) {
@@ -80,8 +89,19 @@ class IntentRouter {
         _dispatchSearch(query);
       case SleepIntent():
         _dispatchSleep();
+      case SkillInvocationIntent():
+        _dispatchSkill(intent);
       case AmbiguousIntent(candidates: final candidates, transcript: final t):
         _dispatchAmbiguous(candidates, t);
+    }
+  }
+
+  void _dispatchSkill(SkillInvocationIntent intent) {
+    if (onInvokeSkill != null) {
+      onInvokeSkill!(intent);
+      if (intent.spoken != null) speak?.call(intent.spoken!);
+    } else {
+      _speakFallback('I tried to run ${intent.skillId}, but nothing is wired up yet.');
     }
   }
 

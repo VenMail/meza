@@ -13,10 +13,17 @@ class SettingsScreen extends StatelessWidget {
     super.key,
     this.onForgetAll,
     this.onRecoverySetupSubmit,
+    this.onConnectCalendar,
   });
 
   final VoidCallback? onForgetAll;
   final ValueChanged<RecoverySetupResult>? onRecoverySetupSubmit;
+  /// Called when the user taps "Connect calendar". Hosts wire this to
+  /// the Google OAuth re-consent flow (the existing client already
+  /// includes the `calendar.events` scope; this just retriggers the
+  /// authorize screen so Google issues a fresh refresh token covering
+  /// it).
+  final VoidCallback? onConnectCalendar;
 
   @override
   Widget build(BuildContext context) {
@@ -41,6 +48,18 @@ class SettingsScreen extends StatelessWidget {
             body: 'trusted contacts + a short memory quiz so you can get back '
                 "in if you ever lose this device. no seed phrases, no passwords.",
             onTap: () => _openRecoverySetup(context),
+          ),
+          const SizedBox(height: 24),
+          _SectionTitle(text: 'connections'),
+          _SettingsTile(
+            icon: Icons.event_outlined,
+            title: 'connect calendar',
+            body:
+                'lets Meza put accepted invites and proposed times on your '
+                'Google Calendar. uses the same Google account that already '
+                "powers your inbox — you'll see one consent screen and "
+                'you can disconnect any time.',
+            onTap: () => _connectCalendar(context),
           ),
           const SizedBox(height: 24),
           _SectionTitle(text: 'your data'),
@@ -86,6 +105,19 @@ class SettingsScreen extends StatelessWidget {
     if (result != null) {
       onRecoverySetupSubmit?.call(result);
     }
+  }
+
+  Future<void> _connectCalendar(BuildContext context) async {
+    // The Google OAuth client already includes calendar.events in its
+    // scope set (see core/gateway/src/oauth_google.rs). For a user
+    // whose Gmail is already connected, this button just re-prompts
+    // Google to grant the new scope on the same refresh token —
+    // typically a single tap on the Google consent screen.
+    onConnectCalendar?.call();
+    _snack(
+      context,
+      'opening Google… approve calendar access on the next screen.',
+    );
   }
 
   Future<void> _confirmForgetAll(BuildContext context) async {

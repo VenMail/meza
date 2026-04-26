@@ -5,6 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../api/dto.dart';
 import '../briefings/briefing_deck.dart';
 import '../briefings/briefing_model.dart';
+import '../briefings/briefing_scroll_view.dart';
+import '../briefings/classic_mail_view.dart';
+import '../briefings/view_mode.dart';
+import '../briefings/view_mode_switcher.dart';
 import '../checkin/daily_checkin.dart';
 import '../companion/companion_view.dart';
 import '../design/tokens.dart';
@@ -19,8 +23,6 @@ import '../outreach/outreach_history.dart';
 import '../recovery/recovery_setup.dart';
 import '../tts/meza_tts.dart';
 import '../tts/tts_warning_chip.dart';
-import '../tts/web_tts_stub.dart'
-    if (dart.library.html) '../tts/web_tts.dart';
 import 'failure_banner.dart';
 import 'settings_screen.dart';
 import 'web_install_banner.dart';
@@ -63,6 +65,8 @@ class AppShell extends ConsumerStatefulWidget {
     this.onCheckinMicOpen,
     this.onDismissFailure,
     this.onRecoverySetupSubmit,
+    this.onSummariseRange,
+    this.onInvokeSkill,
   });
 
   final VoicePalette voicePalette;
@@ -99,6 +103,19 @@ class AppShell extends ConsumerStatefulWidget {
   final Future<String?> Function(BriefingCard card, String question)?
       onAskBriefing;
 
+  /// Classic mail view "Summarise unread in range" action. Receives the
+  /// window + label ids and returns a briefing scoped to that slice.
+  final Future<BriefingSet?> Function({
+    required DateTime from,
+    required DateTime to,
+    required List<String> labelIds,
+  })? onSummariseRange;
+
+  /// Voice-dispatched skill invocation. Receives the parsed intent,
+  /// typically routes through `GatewayClient.invokeSkill` and narrates
+  /// the result. Return value ignored — fire-and-forget.
+  final void Function(SkillInvocationIntent intent)? onInvokeSkill;
+
   final VoidCallback? onForgetAll;
 
   /// User wants to draft a message in response to a nudge.
@@ -127,9 +144,6 @@ class AppShell extends ConsumerStatefulWidget {
 }
 
 class _AppShellState extends ConsumerState<AppShell> {
-  /// Web-only TTS (Kokoro FastAPI). No-op stub on native.
-  final WebTtsService _webTts = WebTtsService();
-
   @override
   void initState() {
     super.initState();
@@ -143,12 +157,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     final greeting = name.isEmpty
         ? "I'm here. Hold the mic button and just speak."
         : "I'm here, ${name.split(' ').first}. Hold the mic and just speak.";
-    if (kIsWeb) {
-      await _webTts.speak(greeting);
-    } else {
-      final tts = ref.read(mezaTtsProvider).valueOrNull;
-      await tts?.speak(greeting);
-    }
+    final tts = ref.read(mezaTtsProvider).valueOrNull;
+    await tts?.speak(greeting);
   }
 
   // ── Intent dispatch ───────────────────────────────────────────────────────
@@ -158,18 +168,15 @@ class _AppShellState extends ConsumerState<AppShell> {
     final router = IntentRouter(
       context: context,
       speak: (text) async {
-        if (kIsWeb) {
-          await _webTts.speak(text);
-        } else {
-          final tts = ref.read(mezaTtsProvider).valueOrNull;
-          await tts?.speak(text);
-        }
+        final tts = ref.read(mezaTtsProvider).valueOrNull;
+        await tts?.speak(text);
       },
       onNewsDigest: _openDigestDeck,
       onMailBriefing: _openMailBriefing,
       onCompose: (name) => _openComposeFor(name),
       onSearch: _openSearch,
       onSleep: () => debugPrint('sleep intent'),
+      onInvokeSkill: widget.onInvokeSkill,
     );
     router.dispatch(intent);
   }
@@ -214,6 +221,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           fetchBriefing: widget.onFetchBriefing!,
           onAsk: widget.onAskBriefing!,
           palette: widget.voicePalette,
+          onSummariseRange: widget.onSummariseRange,
         ),
       ),
     );
@@ -898,23 +906,30 @@ class _DigestDeckSheetState extends State<_DigestDeckSheet> {
 /// Groq-powered newscaster briefing: 3 flash cards (news, relationships,
 /// career) with voice dive-in. Fetches on open; shows a spinner during
 /// build; shows a retry card on failure.
-class _BriefingDeckSheet extends StatefulWidget {
+class _BriefingDeckSheet extends ConsumerStatefulWidget {
   const _BriefingDeckSheet({
     required this.fetchBriefing,
     required this.onAsk,
     required this.palette,
+    this.onSummariseRange,
   });
 
   final Future<BriefingSet?> Function() fetchBriefing;
   final Future<String?> Function(BriefingCard, String) onAsk;
   final VoicePalette palette;
+  final Future<BriefingSet?> Function({
+    required DateTime from,
+    required DateTime to,
+    required List<String> labelIds,
+  })? onSummariseRange;
 
   @override
-  State<_BriefingDeckSheet> createState() => _BriefingDeckSheetState();
+  ConsumerState<_BriefingDeckSheet> createState() => _BriefingDeckSheetState();
 }
 
-class _BriefingDeckSheetState extends State<_BriefingDeckSheet> {
+class _BriefingDeckSheetState extends ConsumerState<_BriefingDeckSheet> {
   late Future<BriefingSet?> _future;
+  BriefingSet? _rangeOverride;
 
   @override
   void initState() {
@@ -923,66 +938,105 @@ class _BriefingDeckSheetState extends State<_BriefingDeckSheet> {
   }
 
   void _retry() {
-    setState(() => _future = widget.fetchBriefing());
+    setState(() {
+      _rangeOverride = null;
+      _future = widget.fetchBriefing();
+    });
+  }
+
+  Future<void> _summarise({
+    required DateTime from,
+    required DateTime to,
+    required List<String> labels,
+  }) async {
+    final cb = widget.onSummariseRange;
+    if (cb == null) return;
+    final res = await cb(from: from, to: to, labelIds: labels);
+    if (res != null && mounted) {
+      setState(() => _rangeOverride = res);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final modeAsync = ref.watch(briefingViewModeProvider);
+    final mode = modeAsync.valueOrNull ?? BriefingViewMode.grouped;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _SheetHandle(title: 'today\'s briefing'),
-        Expanded(
-          child: FutureBuilder<BriefingSet?>(
-            future: _future,
-            builder: (context, snap) {
-              if (snap.connectionState == ConnectionState.waiting) {
-                return const Center(
-                  child: CircularProgressIndicator(
-                    color: MezaColors.accentEmerald,
-                    strokeWidth: 2,
-                  ),
-                );
-              }
-              final set = snap.data;
-              if (set == null || set.isEmpty) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          "I couldn't put together your briefing just now — your inbox might be quiet, or I can't reach the cloud.",
-                          textAlign: TextAlign.center,
-                          style: MezaTypography.bodyLarge.copyWith(
-                            color: MezaColors.inkMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        TextButton(
-                          onPressed: _retry,
-                          child: Text(
-                            'Try again',
-                            style: MezaTypography.labelLarge.copyWith(
-                              color: MezaColors.accentEmerald,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }
-              return BriefingDeck(
-                briefing: set,
-                palette: widget.palette,
-                onAsk: widget.onAsk,
-              );
-            },
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: const [ViewModeSwitcher()],
           ),
         ),
+        Expanded(child: _buildBody(mode)),
       ],
+    );
+  }
+
+  Widget _buildBody(BriefingViewMode mode) {
+    if (mode == BriefingViewMode.classic) {
+      return ClassicMailView(
+        onSummarise: _summarise,
+      );
+    }
+    return FutureBuilder<BriefingSet?>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(
+              color: MezaColors.accentEmerald,
+              strokeWidth: 2,
+            ),
+          );
+        }
+        final set = _rangeOverride ?? snap.data;
+        if (set == null || set.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    "I couldn't put together your briefing just now — your inbox might be quiet, or I can't reach the cloud.",
+                    textAlign: TextAlign.center,
+                    style: MezaTypography.bodyLarge.copyWith(
+                      color: MezaColors.inkMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  TextButton(
+                    onPressed: _retry,
+                    child: Text(
+                      'Try again',
+                      style: MezaTypography.labelLarge.copyWith(
+                        color: MezaColors.accentEmerald,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        if (mode == BriefingViewMode.scroll) {
+          return BriefingScrollView(
+            briefing: set,
+            onAsk: widget.onAsk,
+          );
+        }
+        return BriefingDeck(
+          briefing: set,
+          palette: widget.palette,
+          onAsk: widget.onAsk,
+        );
+      },
     );
   }
 }

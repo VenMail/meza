@@ -19,6 +19,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -77,6 +78,20 @@ class MessageEnvelope {
   final bool hasAttachments;
   final int sentAtMs;
   final int serverSeq;
+  // Sender geography from the Received-chain GeoIP decode.
+  final String? originCountry;
+  final String? originCity;
+  // Authentication-Results parse: 1 = pass, -1 = fail, 0 = unknown.
+  final int authDkim;
+  final int authSpf;
+  final int authDmarc;
+  // Bulk classification + List-Unsubscribe.
+  final bool isBulk;
+  final String? listId;
+  final String? unsubscribeUrl;
+  // Threading hints for cross-provider conversation reconstruction.
+  final String? inReplyTo;
+  final String? referencesChain;
 
   MessageEnvelope({
     required this.id,
@@ -92,6 +107,16 @@ class MessageEnvelope {
     required this.hasAttachments,
     required this.sentAtMs,
     required this.serverSeq,
+    this.originCountry,
+    this.originCity,
+    this.authDkim = 0,
+    this.authSpf = 0,
+    this.authDmarc = 0,
+    this.isBulk = false,
+    this.listId,
+    this.unsubscribeUrl,
+    this.inReplyTo,
+    this.referencesChain,
   });
 
   Map<String, Object?> toRow() => {
@@ -108,6 +133,16 @@ class MessageEnvelope {
         'has_attachments': hasAttachments ? 1 : 0,
         'sent_at': sentAtMs,
         'server_seq': serverSeq,
+        'origin_country': originCountry,
+        'origin_city': originCity,
+        'auth_dkim': authDkim,
+        'auth_spf': authSpf,
+        'auth_dmarc': authDmarc,
+        'is_bulk': isBulk ? 1 : 0,
+        'list_id': listId,
+        'unsubscribe_url': unsubscribeUrl,
+        'in_reply_to': inReplyTo,
+        'references_chain': referencesChain,
       };
 
   static MessageEnvelope fromRow(Map<String, Object?> r) => MessageEnvelope(
@@ -124,7 +159,57 @@ class MessageEnvelope {
         hasAttachments: (r['has_attachments'] as int? ?? 0) == 1,
         sentAtMs: (r['sent_at'] as int?) ?? 0,
         serverSeq: (r['server_seq'] as int?) ?? 0,
+        originCountry: r['origin_country'] as String?,
+        originCity: r['origin_city'] as String?,
+        authDkim: (r['auth_dkim'] as int?) ?? 0,
+        authSpf: (r['auth_spf'] as int?) ?? 0,
+        authDmarc: (r['auth_dmarc'] as int?) ?? 0,
+        isBulk: ((r['is_bulk'] as int?) ?? 0) == 1,
+        listId: r['list_id'] as String?,
+        unsubscribeUrl: r['unsubscribe_url'] as String?,
+        inReplyTo: r['in_reply_to'] as String?,
+        referencesChain: r['references_chain'] as String?,
       );
+
+  /// Best-confidence authentication state across DKIM / SPF / DMARC.
+  /// Used by the trust-badge dot in EmailSummaryCard.
+  ///   * `1`  = at least one mechanism passed and none failed
+  ///   * `-1` = at least one mechanism failed
+  ///   * `0`  = unknown
+  int get authVerdict {
+    if (authDkim < 0 || authSpf < 0 || authDmarc < 0) return -1;
+    if (authDkim > 0 || authSpf > 0 || authDmarc > 0) return 1;
+    return 0;
+  }
+
+  GeoTagLocal? get geo {
+    if ((originCountry == null || originCountry!.isEmpty) &&
+        (originCity == null || originCity!.isEmpty)) {
+      return null;
+    }
+    return GeoTagLocal(country: originCountry, city: originCity);
+  }
+}
+
+/// Lightweight geo tag bound to a stored envelope row. Mirrors the
+/// `GeoTag` carried in the briefing wire model so EmailSummaryCard can
+/// accept either source.
+@immutable
+class GeoTagLocal {
+  final String? country;
+  final String? city;
+  const GeoTagLocal({this.country, this.city});
+
+  String get label {
+    final c = city;
+    final co = country;
+    if (c != null && c.isNotEmpty && co != null && co.isNotEmpty) {
+      return '$c · $co';
+    }
+    return c ?? co ?? '';
+  }
+
+  bool get isEmpty => (country?.isEmpty ?? true) && (city?.isEmpty ?? true);
 }
 
 /// One cached attachment's metadata. The bytes live in the
@@ -446,6 +531,52 @@ class MailStore {
     return rows.map(MessageEnvelope.fromRow).toList(growable: false);
   }
 
+  /// Same as [listInboxByAccount] but filters by sent-at range in SQL
+  /// so the classic view never silently drops the tail of a large date
+  /// window. `fromMs` is inclusive, `toMs` is exclusive — the caller
+  /// can pass `range.end + 1.day` to capture the full UI day.
+  Future<List<MessageEnvelope>> listInboxByAccountInRange(
+    String accountId, {
+    required int fromMs,
+    required int toMs,
+    int limit = 200,
+    int offset = 0,
+  }) async {
+    final rows = await _db.query(
+      'messages',
+      where:
+          'account_id = ? AND is_outbound = 0 AND sent_at >= ? AND sent_at < ?',
+      whereArgs: [accountId, fromMs, toMs],
+      orderBy: 'sent_at DESC',
+      limit: limit,
+      offset: offset,
+    );
+    return rows.map(MessageEnvelope.fromRow).toList(growable: false);
+  }
+
+  Future<MessageEnvelope?> findById(String id) async {
+    final rows = await _db.query(
+      'messages',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return MessageEnvelope.fromRow(rows.first);
+  }
+
+  Future<List<MessageEnvelope>> findByIds(List<String> ids) async {
+    if (ids.isEmpty) return const [];
+    final placeholders = List.filled(ids.length, '?').join(',');
+    final rows = await _db.query(
+      'messages',
+      where: 'id IN ($placeholders)',
+      whereArgs: ids,
+      orderBy: 'sent_at DESC',
+    );
+    return rows.map(MessageEnvelope.fromRow).toList(growable: false);
+  }
+
   Future<List<MessageEnvelope>> listThread(String threadId) async {
     final rows = await _db.query(
       'messages',
@@ -647,6 +778,96 @@ class MailStore {
       [error, id],
     );
   }
+
+  // ── Mailbox mutations (mark-read / archive) ────────────────────────────
+  //
+  // All mutations follow the same shape: optimistic local write, plus
+  // an outbound-queue row that the sync worker drains against the
+  // gateway's `/v1/mail/apply` endpoint. Idempotency keys are stable
+  // for the (op, message_id) pair so retries collapse cleanly.
+
+  /// Flip the unread flag locally and queue a server-side `mark_read`
+  /// op. The gateway accepts a single `mark_read` op with a `read`
+  /// boolean — `read: false` is the "mark unread" path. Idempotency
+  /// keys are stable for the (op, message_id, intent) triple so retries
+  /// collapse cleanly.
+  Future<void> markRead({
+    required String messageId,
+    required bool read,
+    required int nowMs,
+  }) async {
+    final env = await findById(messageId);
+    if (env == null) return;
+    await _db.update(
+      'message_envelope',
+      {'unread': read ? 0 : 1},
+      where: 'id = ?',
+      whereArgs: [messageId],
+    );
+    final id = _jsonEscape(messageId);
+    final payload = '{"message_id":"$id","read":$read}';
+    await enqueueOutbound(
+      accountId: env.accountId,
+      op: 'mark_read',
+      payloadJson: payload,
+      idempotencyKey: 'mark_${read ? 'read' : 'unread'}_${messageId}_$nowMs',
+      nowMs: nowMs,
+    );
+  }
+
+  /// Move the underlying *thread* out of the inbox locally and queue
+  /// the gateway-side `archive` op. The gateway requires a thread_id
+  /// because Gmail's `/threads/:id/modify` is the cheaper API; we look
+  /// it up from the envelope row.
+  Future<void> archive({
+    required String messageId,
+    required int nowMs,
+  }) async {
+    final env = await findById(messageId);
+    if (env == null) return;
+    await _db.update(
+      'message_envelope',
+      {'folder': 'archive'},
+      where: 'thread_id = ?',
+      whereArgs: [env.threadId],
+    );
+    final tid = _jsonEscape(env.threadId);
+    final payload = '{"thread_id":"$tid"}';
+    await enqueueOutbound(
+      accountId: env.accountId,
+      op: 'archive',
+      payloadJson: payload,
+      idempotencyKey: 'archive_${env.threadId}_$nowMs',
+      nowMs: nowMs,
+    );
+  }
+
+  /// Reverse a recent archive while the server-side op is still
+  /// queued. Returns true when the queued op was found and removed.
+  /// Caller passes the same message id used for [archive]; we look up
+  /// the thread to restore every envelope back to the inbox.
+  Future<bool> undoArchive({
+    required String messageId,
+  }) async {
+    final env = await findById(messageId);
+    if (env == null) return false;
+    final removed = await _db.delete(
+      'outbound_queue',
+      where: 'op = ? AND idempotency_key LIKE ?',
+      whereArgs: ['archive', 'archive_${env.threadId}_%'],
+    );
+    if (removed == 0) return false;
+    await _db.update(
+      'message_envelope',
+      {'folder': 'inbox'},
+      where: 'thread_id = ?',
+      whereArgs: [env.threadId],
+    );
+    return true;
+  }
+
+  static String _jsonEscape(String s) =>
+      s.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
 
   Future<void> close() => _db.close();
 }

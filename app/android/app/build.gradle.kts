@@ -51,6 +51,13 @@ android {
                 storeFile = rootProject.file(storeFileName)
             }
             storePassword = keystoreProperties["storePassword"] as String?
+            // Sign with ALL schemes so older Android (pre-N, v1 only)
+            // and modern Android (v2/v3) both install cleanly. Missing
+            // v1 (JAR) is the most common cause of "Problem parsing the
+            // package" on OEM devices that still honour v1 verification.
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 

@@ -50,9 +50,16 @@ const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
 
 /// Mail scope — full `https://mail.google.com/` so IMAP XOAUTH2 works.
 /// `email` + `profile` so we can identify the account without a second
-/// round-trip. `offline` so we get a refresh_token on first consent.
-const GOOGLE_SCOPES: &str =
-    "https://mail.google.com/ https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
+/// round-trip. `calendar.events` so the recommendations engine can
+/// insert calendar events on accepted invites and proposed times. The
+/// scope is added at the same OAuth client as Gmail so a single
+/// re-consent covers both surfaces; users who previously authorised
+/// without it land on the consent screen on next refresh and grant.
+/// `offline` so we get a refresh_token on first consent.
+const GOOGLE_SCOPES: &str = "https://mail.google.com/ \
+                             https://www.googleapis.com/auth/calendar.events \
+                             https://www.googleapis.com/auth/userinfo.email \
+                             https://www.googleapis.com/auth/userinfo.profile";
 
 /// Shared state: the cached OAuth client credentials + an HTTP client.
 /// Cloneable (cheap `Arc`-semantics inside `reqwest::Client`).
@@ -433,63 +440,25 @@ pub struct CallbackQuery {
 /// `{type: "meza-oauth", code}` and closes itself. The Flutter web app
 /// listens for this message in `web_oauth_web.dart`.
 pub async fn handle_callback(
-    headers: axum::http::HeaderMap,
+    _headers: axum::http::HeaderMap,
     Query(q): Query<CallbackQuery>,
 ) -> impl IntoResponse {
-    // Detect browser: Google's redirect adds Accept: text/html.
-    let is_browser = headers
-        .get(axum::http::header::ACCEPT)
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v.contains("text/html"))
-        .unwrap_or(false);
+    // Unified callback page: every client hits this with `Accept: text/html`
+    // (Chrome Custom Tabs on mobile + popup windows on the web both do), so
+    // an Accept-header sniff can't reliably separate them. Instead we ship
+    // one HTML page that decides at runtime:
+    //
+    //   * Popup (web):  `window.opener` is non-null → postMessage + close.
+    //   * CCT (mobile): `window.opener` is null → navigate to the
+    //                   `mezaam://oauth-callback` deep link, which the OS
+    //                   hands to `flutter_web_auth_2`'s intent filter.
+    //
+    // This removes the previous "Accept-header heuristic" that produced a
+    // silent hang on Android / iOS when Google's redirect reached a CCT.
 
-    if is_browser {
-        // Build the postMessage payload.
-        let (key, val) = if let Some(err) = &q.error {
-            ("error", err.as_str())
-        } else if let Some(code) = &q.code {
-            ("code", code.as_str())
-        } else {
-            ("error", "no_code")
-        };
-
-        // Escape the value so it's safe to embed in a JS string literal.
-        // Google codes are alphanumeric + /+= so this is trivially safe,
-        // but we replace the dangerous chars defensively.
-        let safe_val = val.replace('\\', "\\\\").replace('"', "\\\"");
-
-        let html = format!(
-            r#"<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Signing in to Meza…</title>
-<style>body{{background:#0b0705;color:#e8e0d8;font-family:system-ui,sans-serif;
-display:flex;align-items:center;justify-content:center;height:100vh;margin:0;}}
-p{{opacity:.6;font-size:14px;}}</style></head>
-<body><p>Signing in… this window will close automatically.</p>
-<script>
-(function(){{
-  var msg = {{type:"meza-oauth","{key}":"{safe_val}"}};
-  if(window.opener){{window.opener.postMessage(msg,"*");}}
-  setTimeout(function(){{window.close();}},500);
-}})();
-</script>
-</body>
-</html>"#,
-            key = key,
-            safe_val = safe_val,
-        );
-
-        tracing::debug!("oauth callback: web browser — returning postMessage HTML");
-        return (
-            StatusCode::OK,
-            [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
-            html,
-        )
-            .into_response();
-    }
-
-    // Mobile / desktop: build mezaam:// deep link.
-    let mut url = match reqwest::Url::parse("mezaam://oauth-callback") {
+    // Build deep-link URL (used by the mobile branch) and (key,val) pair
+    // (used by the web branch).
+    let mut deep = match reqwest::Url::parse("mezaam://oauth-callback") {
         Ok(u) => u,
         Err(e) => {
             tracing::error!("oauth callback: failed to parse deep link base: {e}");
@@ -498,29 +467,97 @@ p{{opacity:.6;font-size:14px;}}</style></head>
         }
     };
 
-    {
-        let mut pairs = url.query_pairs_mut();
-        if let Some(err) = &q.error {
+    let (key, val) = {
+        let mut pairs = deep.query_pairs_mut();
+        let kv = if let Some(err) = &q.error {
             pairs.append_pair("error", err);
             if let Some(desc) = &q.error_description {
                 pairs.append_pair("error_description", desc);
             }
+            ("error", err.clone())
         } else if let Some(code) = &q.code {
             pairs.append_pair("code", code);
             if let Some(state) = &q.state {
                 pairs.append_pair("state", state);
             }
+            ("code", code.clone())
         } else {
             pairs.append_pair("error", "no_code");
             pairs.append_pair(
                 "error_description",
                 "Google returned neither a code nor an error",
             );
-        }
-    }
+            ("error", "no_code".to_owned())
+        };
+        drop(pairs);
+        kv
+    };
 
-    tracing::debug!(deep_link = %url, "oauth callback: mobile — redirecting to deep link");
-    Redirect::temporary(url.as_str()).into_response()
+    // Both values are user-controlled (Google's `code` / `error` /
+    // `error_description` come from the URL). Encode them as JSON
+    // string literals so any `<`, `>`, `"`, `\\`, control chars, or
+    // `</script>` sequences are escaped uniformly. The `key` is a
+    // hard-coded server-side string so it does not need escaping.
+    let val_js = serde_json::to_string(val.as_str())
+        .unwrap_or_else(|_| "\"\"".to_owned());
+    let deep_js = serde_json::to_string(&deep.to_string())
+        .unwrap_or_else(|_| "\"\"".to_owned());
+
+    let html = format!(
+        r#"<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Signing in to Meza…</title>
+<style>body{{background:#0b0705;color:#e8e0d8;font-family:system-ui,sans-serif;
+display:flex;align-items:center;justify-content:center;height:100vh;margin:0;}}
+p{{opacity:.6;font-size:14px;text-align:center;max-width:20em;}}
+a{{color:#ff8a3d;}}</style></head>
+<body>
+<p id="status">Signing in…</p>
+<script>
+(function(){{
+  var msg    = {{type:"meza-oauth"}};
+  msg["{key}"] = {val};
+  var deep   = {deep};
+  function showLink(prefix){{
+    // Programmatic DOM construction so the deep-link URL never round-
+    // trips through innerHTML — defends against any residual XSS even
+    // if Google ever changes its callback param shapes.
+    var s = document.getElementById("status");
+    s.textContent = prefix + " ";
+    var a = document.createElement("a");
+    a.href = deep;
+    a.textContent = "tap here";
+    s.appendChild(a);
+    s.appendChild(document.createTextNode("."));
+  }}
+  try {{
+    if (window.opener) {{
+      window.opener.postMessage(msg, "*");
+      setTimeout(function(){{window.close();}}, 400);
+      document.getElementById("status").textContent = "Done. You can close this window.";
+    }} else {{
+      showLink("Returning to Meza… if nothing happens,");
+      window.location.replace(deep);
+    }}
+  }} catch (e) {{
+    showLink("Sign-in failed. To return to the app,");
+  }}
+}})();
+</script>
+</body>
+</html>"#,
+        key = key,
+        val = val_js,
+        deep = deep_js,
+    );
+
+    tracing::debug!("oauth callback: serving unified HTML + deep-link fallback");
+    (
+        StatusCode::OK,
+        [(axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        html,
+    )
+        .into_response()
 }
 
 #[cfg(test)]

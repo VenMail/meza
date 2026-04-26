@@ -8,23 +8,42 @@
 //! channel land with M1's voice slice.
 
 pub mod app;
+pub mod attachments;
+pub mod autonomous;
 pub mod briefings;
+pub mod calendar;
 pub mod digest;
 pub mod growth;
+pub mod header_decode;
 pub mod health;
 pub mod imap;
+pub mod imap_sync;
+pub mod llm_adapter;
 pub mod mail_ingest;
+pub mod mail_sync;
 pub mod mailmap;
 pub mod m5;
 pub mod memory;
+pub mod memory_doc;
 pub mod notification;
 pub mod oauth_google;
+pub mod oauth_venmail;
+pub mod opportunities;
+pub mod origin_ip;
 pub mod outreach;
+pub mod sapics_geoip;
+pub mod recommendations;
 pub mod recovery;
 pub mod relationships;
+pub mod relationships_doc;
 pub mod search;
+pub mod skill_impls;
+pub mod skills;
 pub mod soul;
+pub mod stt_relay;
+pub mod tovbase;
 pub mod triage;
+pub mod tts_relay;
 pub mod turn;
 
 pub use app::{build_app, AppState};

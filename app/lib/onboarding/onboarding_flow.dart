@@ -42,8 +42,6 @@ import '../design/palette.dart';
 import '../design/tokens.dart';
 import '../tts/meza_tts.dart';
 import '../tts/tts_warning_chip.dart';
-import '../tts/web_tts_stub.dart'
-    if (dart.library.html) '../tts/web_tts.dart';
 import 'provider_glyphs.dart';
 
 enum _Checkpoint { hello, voice, name, mail, done }
@@ -95,9 +93,6 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
   final _nameCtrl = TextEditingController();
   late final MezaCharacterController _meza = MezaCharacterController();
   late final SpeechDriver _speechDriver = SpeechDriver(_meza);
-
-  /// Web-only TTS — on native this is a no-op stub.
-  final _webTts = WebTtsService();
 
   String _thoughtRevealed = '';
   String _thoughtFull = '';
@@ -176,18 +171,13 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
       setState(() => _thoughtRevealed = thought.substring(0, i));
     });
 
-    // Speak via real TTS (or Kokoro cloud fallback). The mouth only
-    // mimes if the engine actually fires — MezaTts handles that gate.
-    // On web, use WebTtsService (Kokoro HTTP + HTML5 audio) because
-    // flutter_tts and just_audio are not available in the browser.
-    if (kIsWeb) {
-      unawaited(_webTts.speak(thought));
-    } else {
-      final ttsAsync = ref.read(mezaTtsProvider);
-      ttsAsync.whenData((tts) {
-        unawaited(tts.speak(thought, driver: _speechDriver));
-      });
-    }
+    // Speak via the gateway relay (Cartesia primary → Kokoro fallback,
+    // same code path on web and native). Visemes come back with real
+    // phoneme timings and drive the mouth through _speechDriver.
+    final ttsAsync = ref.read(mezaTtsProvider);
+    ttsAsync.whenData((tts) {
+      unawaited(tts.speak(thought, driver: _speechDriver));
+    });
   }
 
   @override
@@ -345,6 +335,14 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
           children: [
             _ProviderButton(
               palette: _palette,
+              label: 'Login with Venmail',
+              glyph: const VenmailGlyph(size: 22),
+              busy: _working,
+              onPressed: () => _connect('venmail'),
+            ),
+            const SizedBox(height: 10),
+            _ProviderButton(
+              palette: _palette,
               label: 'Continue with Google',
               glyph: const GoogleGlyph(size: 22),
               busy: _working,
@@ -353,18 +351,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
             const SizedBox(height: 10),
             _ProviderButton(
               palette: _palette,
-              label: 'Continue with Outlook',
-              glyph: EnvelopeGlyph(
-                size: 22,
-                color: _palette.primary,
-              ),
-              busy: _working,
-              onPressed: () => _connect('outlook'),
-            ),
-            const SizedBox(height: 10),
-            _ProviderButton(
-              palette: _palette,
-              label: 'Other (IMAP)',
+              label: 'Other mailbox (IMAP)',
               glyph: AtSignGlyph(
                 size: 22,
                 color: MezaColors.inkPrimary,

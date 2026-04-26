@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../mail/mail_store.dart';
 import 'dto.dart';
 import 'gateway_client.dart';
 
@@ -48,4 +49,11 @@ final pendingDraftsProvider = FutureProvider.autoDispose<List<Draft>>((ref) asyn
   final client = ref.watch(gatewayClientProvider);
   final userId = ref.watch(currentUserIdProvider);
   return client.outreachPending(userId: userId);
+});
+
+/// Offline-first local mail cache. Process-wide singleton — opens the
+/// SQLite file once and keeps it hot. Readers use the store directly
+/// for list / search; writers enqueue into its `outbound_queue`.
+final mailStoreProvider = FutureProvider<MailStore>((ref) async {
+  return MailStore.open();
 });

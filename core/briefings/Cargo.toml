@@ -10,12 +10,22 @@ workspace = true
 
 [dependencies]
 mezaam-router = { path = "../router" }
+mezaam-triage  = { path = "../triage" }
+mezaam-store   = { path = "../store" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 async-trait = { workspace = true }
 anyhow = { workspace = true }
+tokio = { workspace = true }
+reqwest = { workspace = true }
+futures = { workspace = true }
+base64 = "0.22"
+pdf-extract = "0.7"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+quick-xml = "0.36"
+scraper = "0.20"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util", "macros"] }

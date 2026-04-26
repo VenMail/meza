@@ -4,7 +4,6 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_webview_window
-  flutter_tts
   permission_handler_windows
   record_windows
   sentry_flutter

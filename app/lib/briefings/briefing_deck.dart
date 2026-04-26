@@ -15,20 +15,18 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../api/providers.dart';
 import '../companion/meza_character.dart';
 import '../design/tokens.dart';
-import '../stt/groq_stt.dart';
-import '../stt/web_stt_stub.dart'
-    if (dart.library.html) '../stt/web_stt.dart';
+import '../mail/mail_store.dart';
+import '../stt/rt_stt_client.dart';
 import '../tts/meza_tts.dart';
-import '../tts/web_tts_stub.dart'
-    if (dart.library.html) '../tts/web_tts.dart';
 import 'briefing_model.dart';
+import 'email_detail_view.dart';
 
 typedef AskAboutCardCallback = Future<String?> Function(
   BriefingCard card,
@@ -64,45 +62,20 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
   String? _lastAnswer;
   String? _lastError;
 
-  // Voice dive-in plumbing. We manage a one-shot recording per question
-  // so the deck doesn't depend on the full SttPipeline (which emits
-  // intents, not raw transcripts).
-  GroqStt? _stt;
-  WebSttSession? _webStt;
-  final WebTtsService _webTts = WebTtsService();
+  // Voice dive-in plumbing — realtime relay. One client per question;
+  // disposed after each final. The WebSocket session identity makes
+  // stale-callback tracking implicit (closing the socket drops any
+  // late frames), but we still keep a monotonic guard for the UI side.
+  RtSttClient? _stt;
+  StreamSubscription<SttEvent>? _sttSub;
+  String _pendingTranscript = '';
 
-  // Monotonic session id — incremented on every start/cancel so late
-  // callbacks (web onend, native post-stop transcribe) can be ignored
-  // if the user has moved on.
   int _askSession = 0;
-  // Session id the web STT callback should match before committing a
-  // transcript. Null means "no active web recording" — any in-flight
-  // callback is ignored. Snapshotted at start (not read from
-  // _askSession at callback time — that field is mutable and can be
-  // bumped by a subsequent start/cancel before onend fires).
-  int? _webActiveSession;
-  // Token for pending delayed TTS on card advance. Incremented whenever
-  // we advance or the user starts speaking, so the previous delayed
-  // speak becomes a no-op.
   int _speakToken = 0;
 
   @override
   void initState() {
     super.initState();
-    if (kIsWeb && isSpeechRecognitionSupported) {
-      _webStt = WebSttSession(
-        onInterimResult: (_) {},
-        onFinalResult: (t) {
-          final s = _webActiveSession;
-          if (s == null) return; // cancelled / disposed
-          _webActiveSession = null;
-          _onVoiceQuestion(t, s);
-        },
-      );
-    } else {
-      _stt = GroqStt();
-    }
-
     if (widget.autoSpeakIntro && widget.briefing.spokenIntro.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _speak(widget.briefing.spokenIntro);
@@ -112,13 +85,10 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
 
   @override
   void dispose() {
-    // Stop any in-flight speech so it doesn't bleed into the next screen.
-    _webActiveSession = null;
-    _webTts.stop();
+    _sttSub?.cancel();
+    _stt?.dispose();
     final tts = ref.read(mezaTtsProvider).valueOrNull;
     tts?.stop();
-    _stt?.dispose();
-    _webStt?.dispose();
     super.dispose();
   }
 
@@ -126,20 +96,13 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
 
   Future<void> _startListening() async {
     if (_isAsking || _isTranscribing) return;
-    // Invalidate any pending delayed speak (e.g. card-advance intro).
     _speakToken++;
-    // New session — any late callback from a prior session is discarded.
     final session = ++_askSession;
 
-    // Silence any active TTS before opening the mic so Meza's own voice
-    // doesn't bleed into the recording.
+    // Silence any in-flight TTS so it doesn't bleed into the mic.
     if (_isSpeaking) {
-      if (kIsWeb) {
-        _webTts.stop();
-      } else {
-        final tts = ref.read(mezaTtsProvider).valueOrNull;
-        await tts?.stop();
-      }
+      final tts = ref.read(mezaTtsProvider).valueOrNull;
+      await tts?.stop();
     }
 
     if (!mounted || session != _askSession) return;
@@ -150,77 +113,77 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
     });
     HapticFeedback.selectionClick();
 
-    if (kIsWeb) {
-      _webActiveSession = session;
-      _webStt?.start();
-    } else {
-      await _stt?.start();
-      if (!mounted) return;
-      // Session may have advanced while start() was pending.
-      if (session != _askSession) {
-        // User already released / cancelled — tear the mic back down.
-        await _stt?.cancel();
-        return;
+    _pendingTranscript = '';
+    final base = ref.read(gatewayBaseUrlProvider);
+    _stt = RtSttClient(gatewayBaseUrl: base);
+    _sttSub = _stt!.events.listen((ev) {
+      if (session != _askSession) return;
+      switch (ev.kind) {
+        case SttEventKind.partial:
+        case SttEventKind.finalResult:
+          _pendingTranscript = ev.text;
+          break;
+        case SttEventKind.error:
+          if (mounted) {
+            setState(() {
+              _isAsking = false;
+              _isTranscribing = false;
+              _lastError = "I couldn't open the mic. "
+                  'Check permissions and try again.';
+            });
+          }
+          break;
+        case SttEventKind.ready:
+        case SttEventKind.closed:
+          break;
       }
-      if (_stt?.isRecording != true) {
-        setState(() {
-          _isAsking = false;
-          _lastError =
-              "I couldn't open the mic. Check permissions and try again.";
-        });
-      }
-    }
+    });
+    await _stt!.start();
   }
 
   Future<void> _stopListening() async {
     if (!_isAsking) return;
     final session = _askSession;
-    if (kIsWeb) {
-      _webStt?.stop();
-      // Web path: onFinalResult fires asynchronously via onend. Safety
-      // fallback resets state if no result arrives in 4s.
-      Timer(const Duration(seconds: 4), () {
-        if (!mounted) return;
-        if (session == _askSession && _isAsking) {
-          setState(() => _isAsking = false);
-        }
-      });
-    } else {
-      // Native: flip to "transcribing…" so the UI is honest about the
-      // Groq upload latency.
-      setState(() {
-        _isAsking = false;
-        _isTranscribing = true;
-      });
-      final transcript = await _stt?.stopAndTranscribe();
-      if (!mounted) return;
-      if (session != _askSession) {
-        // Cancelled / restarted mid-upload — discard.
-        setState(() => _isTranscribing = false);
-        return;
-      }
+    setState(() {
+      _isAsking = false;
+      _isTranscribing = true;
+    });
+    try {
+      await _stt?.stop();
+    } catch (_) {}
+    // Give the relay up to 1.8s to flush a final frame.
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
+    if (!mounted) return;
+    await _sttSub?.cancel();
+    _sttSub = null;
+    await _stt?.dispose();
+    _stt = null;
+    if (session != _askSession) {
       setState(() => _isTranscribing = false);
-      if (transcript == null || transcript.trim().isEmpty) {
-        setState(() {
-          _lastError =
-              "I didn't quite catch that. Try holding the button a touch longer.";
-        });
-        return;
-      }
-      await _onVoiceQuestion(transcript, session);
+      return;
     }
+    setState(() => _isTranscribing = false);
+    final transcript = _pendingTranscript.trim();
+    if (transcript.isEmpty) {
+      setState(() {
+        _lastError =
+            "I didn't quite catch that. Try holding the button a touch longer.";
+      });
+      return;
+    }
+    await _onVoiceQuestion(transcript, session);
   }
 
   Future<void> _cancelListening() async {
     if (!_isAsking && !_isTranscribing) return;
-    // Invalidate the session so any late web/native callback is ignored.
     _askSession++;
-    if (kIsWeb) {
-      _webActiveSession = null;
-      _webStt?.stop();
-    } else {
+    try {
       await _stt?.cancel();
-    }
+    } catch (_) {}
+    await _sttSub?.cancel();
+    _sttSub = null;
+    await _stt?.dispose();
+    _stt = null;
     if (mounted) {
       setState(() {
         _isAsking = false;
@@ -246,12 +209,8 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
     // Tapping a prompt chip mid-speech should interrupt Meza cleanly.
     _speakToken++;
     if (_isSpeaking) {
-      if (kIsWeb) {
-        _webTts.stop();
-      } else {
-        final tts = ref.read(mezaTtsProvider).valueOrNull;
-        await tts?.stop();
-      }
+      final tts = ref.read(mezaTtsProvider).valueOrNull;
+      await tts?.stop();
     }
     final card = widget.briefing.cards[_index];
     final cardId = card.id;
@@ -288,14 +247,9 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
     // this call with a token and only commit to `_isSpeaking = false`
     // when the token matches.
     final token = ++_speakToken;
-    if (kIsWeb) {
-      await _webTts.speak(text);
-      return;
-    }
     final tts = ref.read(mezaTtsProvider).valueOrNull;
     if (tts == null) return;
     await tts.speak(text);
-    // If a newer speak started, the newer call owns the state.
     if (token != _speakToken) return;
   }
 
@@ -379,12 +333,8 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
 
     // Cancel any in-flight TTS so the new card's intro doesn't overlap.
     if (_isSpeaking) {
-      if (kIsWeb) {
-        _webTts.stop();
-      } else {
-        final tts = ref.read(mezaTtsProvider).valueOrNull;
-        tts?.stop();
-      }
+      final tts = ref.read(mezaTtsProvider).valueOrNull;
+      tts?.stop();
     }
 
     // Invalidate any pending delayed-speak from a prior advance.
@@ -472,7 +422,10 @@ class _CardFace extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          if (card.diveInPrompts.isNotEmpty)
+          if (card.citedEmailIds.isNotEmpty)
+            _ExploreEmailsButton(card: card, palette: palette),
+          if (card.diveInPrompts.isNotEmpty) ...[
+            const SizedBox(height: 10),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -480,7 +433,142 @@ class _CardFace extends StatelessWidget {
                   .map((p) => _PromptChip(label: p, onTap: () => onPromptTap(p)))
                   .toList(),
             ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _ExploreEmailsButton extends ConsumerWidget {
+  const _ExploreEmailsButton({required this.card, required this.palette});
+  final BriefingCard card;
+  final VoicePalette palette;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final count = card.citedEmailIds.length;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => _openPicker(context, ref),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: palette.primary.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: palette.primary.withValues(alpha: 0.35),
+            width: 0.5,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.explore, size: 16, color: palette.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Explore $count email${count == 1 ? '' : 's'}',
+                style: MezaTypography.labelLarge.copyWith(
+                  color: palette.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Icon(Icons.arrow_forward, size: 16, color: palette.primary),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPicker(BuildContext context, WidgetRef ref) async {
+    final storeAsync = ref.read(mailStoreProvider);
+    final store = storeAsync.asData?.value;
+    if (store == null) return;
+    final envelopes = await store.findByIds(card.citedEmailIds);
+    if (!context.mounted) return;
+    if (envelopes.length == 1) {
+      Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => EmailDetailView(envelope: envelopes.first, card: card),
+      ));
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: MezaColors.surfaceRaised,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => _CitedEmailList(envelopes: envelopes, card: card),
+    );
+  }
+}
+
+class _CitedEmailList extends StatelessWidget {
+  const _CitedEmailList({required this.envelopes, required this.card});
+  final List<MessageEnvelope> envelopes;
+  final BriefingCard card;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Cited emails',
+              style: MezaTypography.labelSmall.copyWith(
+                color: MezaColors.accentEmber,
+                letterSpacing: 2,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: envelopes.length,
+                separatorBuilder: (_, __) => Divider(
+                  height: 1,
+                  thickness: 0.5,
+                  color: MezaColors.inkSubtle.withValues(alpha: 0.12),
+                ),
+                itemBuilder: (_, i) {
+                  final e = envelopes[i];
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      e.subject.isEmpty ? '(no subject)' : e.subject,
+                      style: MezaTypography.bodyLarge.copyWith(
+                        color: MezaColors.inkPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      e.fromAddress,
+                      style: MezaTypography.labelSmall.copyWith(
+                        color: MezaColors.inkMuted,
+                      ),
+                    ),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      Navigator.of(context).push(MaterialPageRoute<void>(
+                        builder: (_) => EmailDetailView(
+                          envelope: e,
+                          card: card,
+                        ),
+                      ));
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../api/providers.dart';
 import '../companion/avatar_field.dart' show AvatarState;
 import '../companion/meza_character.dart';
 import '../design/tokens.dart';
-import '../stt/groq_stt.dart';
+import '../stt/rt_stt_client.dart';
 
 /// 60-second onboarding "wow" flow. Three steps:
 ///
@@ -180,7 +184,7 @@ class _InvitePanel extends StatelessWidget {
   }
 }
 
-class _CapturePanel extends StatefulWidget {
+class _CapturePanel extends ConsumerStatefulWidget {
   const _CapturePanel({
     required this.controller,
     required this.onSubmit,
@@ -190,48 +194,36 @@ class _CapturePanel extends StatefulWidget {
   final VoidCallback onSubmit;
 
   @override
-  State<_CapturePanel> createState() => _CapturePanelState();
+  ConsumerState<_CapturePanel> createState() => _CapturePanelState();
 }
 
-/// State of the hold-to-record Groq STT flow.
 enum _RecordState {
-  /// Idle — ready to record (or microphone permission being checked).
   idle,
-
-  /// Microphone is actively capturing audio.
   recording,
-
-  /// Audio uploaded; waiting for the Groq transcript response.
   transcribing,
 }
 
-class _CapturePanelState extends State<_CapturePanel> {
-  final _groqStt = GroqStt();
+class _CapturePanelState extends ConsumerState<_CapturePanel> {
+  RtSttClient? _stt;
+  StreamSubscription<SttEvent>? _sttSub;
+  String _live = '';
 
-  /// True once we've confirmed mic permission is granted.
-  bool _micReady = false;
+  bool _micReady = true; // assume yes; first attempt surfaces errors
 
   _RecordState _recordState = _RecordState.idle;
-
-  /// Short status text shown over the text field: "Recording…" / "Transcribing…"
   String _statusText = '';
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onControllerChanged);
-    _checkMicPermission();
-  }
-
-  Future<void> _checkMicPermission() async {
-    final ok = await _groqStt.hasPermission();
-    if (mounted) setState(() => _micReady = ok);
   }
 
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
-    _groqStt.dispose();
+    _sttSub?.cancel();
+    _stt?.dispose();
     super.dispose();
   }
 
@@ -241,26 +233,33 @@ class _CapturePanelState extends State<_CapturePanel> {
 
   Future<void> _startRecording() async {
     if (_recordState != _RecordState.idle) return;
-
-    // Request permission on first tap if not yet granted.
-    if (!_micReady) {
-      await _groqStt.start(); // record package will request permission here
-      if (!_groqStt.isRecording) {
-        // Permission denied or device issue — show keyboard instead.
-        if (mounted) setState(() => _micReady = false);
-        return;
+    _live = '';
+    final base = ref.read(gatewayBaseUrlProvider);
+    _stt = RtSttClient(gatewayBaseUrl: base);
+    _sttSub = _stt!.events.listen((ev) {
+      if (!mounted) return;
+      switch (ev.kind) {
+        case SttEventKind.partial:
+        case SttEventKind.finalResult:
+          _live = ev.text;
+          setState(() {
+            _statusText = ev.text.isEmpty ? 'Listening…' : ev.text;
+          });
+          break;
+        case SttEventKind.error:
+          setState(() => _micReady = false);
+          break;
+        case SttEventKind.ready:
+        case SttEventKind.closed:
+          break;
       }
-      if (mounted) setState(() => _micReady = true);
-    } else {
-      await _groqStt.start();
-      if (!_groqStt.isRecording) return; // failed silently
-    }
-
+    });
+    await _stt!.start();
     HapticFeedback.mediumImpact();
     if (mounted) {
       setState(() {
         _recordState = _RecordState.recording;
-        _statusText = 'Recording…';
+        _statusText = 'Listening…';
       });
     }
   }
@@ -273,10 +272,18 @@ class _CapturePanelState extends State<_CapturePanel> {
       _statusText = 'Transcribing…';
     });
 
-    final text = await _groqStt.stopAndTranscribe();
-
+    try {
+      await _stt?.stop();
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(milliseconds: 1800));
     if (!mounted) return;
-    if (text != null && text.isNotEmpty) {
+    await _sttSub?.cancel();
+    _sttSub = null;
+    await _stt?.dispose();
+    _stt = null;
+
+    final text = _live.trim();
+    if (text.isNotEmpty) {
       final existing = widget.controller.text.trim();
       final merged = existing.isEmpty ? text : '$existing $text';
       widget.controller.text = merged;
@@ -284,11 +291,12 @@ class _CapturePanelState extends State<_CapturePanel> {
         offset: widget.controller.text.length,
       );
     }
-
-    setState(() {
-      _recordState = _RecordState.idle;
-      _statusText = '';
-    });
+    if (mounted) {
+      setState(() {
+        _recordState = _RecordState.idle;
+        _statusText = '';
+      });
+    }
   }
 
   bool get _hasText => widget.controller.text.trim().isNotEmpty;

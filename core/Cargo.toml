@@ -19,6 +19,9 @@ members = [
   "triage",
   "digest",
   "briefings",
+  "store",
+  "skills",
+  "opportunities",
 ]
 
 [workspace.package]
@@ -39,11 +42,12 @@ async-trait = "0.1"
 axum = "0.7"
 tower = "0.5"
 tower-http = { version = "0.5", features = ["trace", "cors"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream", "multipart"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 blake3 = "1"
 parking_lot = "0.12"
 futures = "0.3"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "sqlite", "json", "chrono"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

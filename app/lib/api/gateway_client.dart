@@ -138,6 +138,143 @@ class GatewayClient {
     }
   }
 
+  /// Test an IMAP connection without persisting anything. Used by the
+  /// IMAP setup form's "Test Connection" button.
+  Future<({bool ok, String? error})> mailAccountTestImap({
+    required String host,
+    required String username,
+    required String password,
+    int port = 993,
+    bool tls = true,
+  }) async {
+    try {
+      return await _post('/v1/mail/accounts/test_imap', <String, dynamic>{
+        'host': host,
+        'port': port,
+        'tls': tls,
+        'username': username,
+        'password': password,
+      }, (j) {
+        final ok = (j['ok'] as bool?) ?? false;
+        final error = j['error'] as String?;
+        return (ok: ok, error: error);
+      });
+    } catch (e) {
+      return (ok: false, error: e.toString());
+    }
+  }
+
+  /// Connect an IMAP mailbox (any provider — Fastmail, iCloud, custom
+  /// host). Credentials stay encrypted at rest on the gateway via
+  /// AES-GCM with the deployment master key.
+  Future<Map<String, dynamic>?> mailAccountAddImap({
+    required String userId,
+    required String email,
+    required String host,
+    required String username,
+    required String password,
+    int port = 993,
+    bool tls = true,
+  }) async {
+    try {
+      return await _post('/v1/mail/accounts/add_imap', <String, dynamic>{
+        'user_id': userId,
+        'email': email,
+        'host': host,
+        'port': port,
+        'tls': tls,
+        'username': username,
+        'password': password,
+      }, (j) => j);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Register a Google-OAuth'd mail account with the gateway so the
+  /// server-side ingester can sync Gmail in the background. Must be
+  /// called right after the client finishes the OAuth exchange.
+  Future<bool> mailAccountAdd({
+    required String userId,
+    required String email,
+    required String refreshToken,
+    String? accessToken,
+    int? accessExpiresUnix,
+    String scope = '',
+  }) async {
+    try {
+      await _post('/v1/mail/accounts/add', <String, dynamic>{
+        'user_id': userId,
+        'email': email,
+        'refresh_token': refreshToken,
+        if (accessToken != null) 'access_token': accessToken,
+        if (accessExpiresUnix != null) 'access_expires_unix': accessExpiresUnix,
+        'provider': 'gmail',
+        'scope': scope,
+      }, (_) => null);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Force a mail sync cycle for the user immediately (handy after
+  /// registering a new account so the inbox hydrates fast).
+  Future<Map<String, dynamic>?> mailSyncRun({required String userId}) async {
+    try {
+      return await _post('/v1/mail/sync/run', <String, dynamic>{
+        'user_id': userId,
+      }, (j) => j);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Summarise mail in an explicit date range (classic mail view
+  /// "Summarise unread in range" action). Reuses the full 7-pass
+  /// pipeline, scoped to `after:<from> before:<to>` on Gmail, with
+  /// optional Gmail label ids as a second filter.
+  Future<BriefingSet?> summariseRange({
+    required String userId,
+    required String accessToken,
+    required DateTime from,
+    required DateTime to,
+    List<String> labelIds = const [],
+    String? personalityMd,
+  }) async {
+    try {
+      return await _post('/v1/briefings/summarize_range', <String, dynamic>{
+        'user_id': userId,
+        'access_token': accessToken,
+        'from_unix': from.millisecondsSinceEpoch ~/ 1000,
+        'to_unix': to.millisecondsSinceEpoch ~/ 1000,
+        if (labelIds.isNotEmpty) 'label_ids': labelIds,
+        if (personalityMd != null && personalityMd.isNotEmpty)
+          'personality_md': personalityMd,
+      }, (j) =>
+          BriefingSet.fromJson((j['briefing'] as Map).cast<String, dynamic>()));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Acknowledge briefed emails so the dedup store hard-skips them on
+  /// future runs. Safe to call with an empty list.
+  Future<bool> ackBriefedItems({
+    required String userId,
+    required List<String> emailIds,
+  }) async {
+    try {
+      await _post('/v1/briefings/ack', <String, dynamic>{
+        'user_id': userId,
+        'email_ids': emailIds,
+      }, (_) => null);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Ask a follow-up question on a specific briefing card. Meza answers
   /// in ≤40 spoken words grounded in the card's cited emails.
   Future<String?> askAboutCard({
@@ -347,6 +484,296 @@ class GatewayClient {
       'confirm_phrase': confirmPhrase,
     }, (_) => null);
   }
+
+  // --- Tier 2/3 mail exploration -------------------------------------
+
+  /// Tovbase sender enrichment. Returns null when the gateway has no
+  /// TOVBASE_API_KEY or the lookup fails.
+  Future<Map<String, dynamic>?> tovEnrich({required String email}) async {
+    try {
+      final resp = await _dio.get<Object?>(
+        '$baseUrl/v1/tov/enrich',
+        queryParameters: {'email': email},
+      );
+      final data = resp.data;
+      if (data is! Map) return null;
+      final m = data.cast<String, dynamic>();
+      final enr = m['enrichment'];
+      if (enr is! Map) return null;
+      return enr.cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Full message body + attachments metadata for Tier 3 dive-in.
+  Future<Map<String, dynamic>?> mailMessage({
+    required String userId,
+    required String messageId,
+  }) async {
+    try {
+      final resp = await _dio.get<Object?>(
+        '$baseUrl/v1/mail/messages/${Uri.encodeComponent(messageId)}',
+        queryParameters: {'user_id': userId},
+      );
+      final data = resp.data;
+      if (data is! Map) return null;
+      return data.cast<String, dynamic>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Download an attachment with progress streaming.
+  ///
+  /// Returns a [Stream] that emits progress values from 0.0 to 1.0,
+  /// then completes with the downloaded bytes. Errors are emitted as
+  /// exceptions on the stream.
+  Stream<double> downloadAttachment({
+    required String userId,
+    required String attachmentId,
+  }) async* {
+    final url = '$baseUrl/v1/attachments/${Uri.encodeComponent(userId)}/${Uri.encodeComponent(attachmentId)}/stream';
+
+    try {
+      await for (final event in _dio.get<ResponseBody>(
+        url,
+        options: Options(
+          responseType: ResponseType.stream,
+        ),
+      ).asStream()) {
+        final response = event.data;
+        if (response == null) {
+          throw StateError('Empty response');
+        }
+
+        final totalBytes = int.tryParse(
+          event.headers.value('content-length') ?? '0',
+        ) ?? 0;
+
+        int receivedBytes = 0;
+        await for (final chunk in response.stream) {
+          receivedBytes += chunk.length;
+          if (totalBytes > 0) {
+            yield (receivedBytes / totalBytes).clamp(0.0, 1.0);
+          }
+        }
+
+        // Ensure we emit 1.0 at completion
+        yield 1.0;
+      }
+    } on DioException catch (e) {
+      throw GatewayException(
+        status: e.response?.statusCode ?? 0,
+        message: e.message ?? 'Download failed',
+      );
+    }
+  }
+
+  // --- Skills framework ----------------------------------------------
+
+  /// Fetch every registered skill manifest. Used by the UI to populate
+  /// the skills drawer + by the voice classifier to enumerate options.
+  Future<List<Map<String, dynamic>>> listSkills() async {
+    try {
+      final resp = await _dio.get<Object?>('$baseUrl/v1/skills/list');
+      final data = resp.data;
+      if (data is! Map) return const [];
+      final raw = (data['skills'] as List?) ?? const [];
+      return raw
+          .whereType<Map>()
+          .map((m) => m.cast<String, dynamic>())
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Enqueue a skill. The gateway either runs it immediately (passive /
+  /// confirm tiers) or parks it in `awaiting_consent` for approval.
+  /// Returns the created job record, or null on failure.
+  Future<Map<String, dynamic>?> invokeSkill({
+    required String userId,
+    required String skillId,
+    Map<String, dynamic> input = const {},
+    String? accessToken,
+  }) async {
+    try {
+      return await _post('/v1/skills/invoke', <String, dynamic>{
+        'user_id': userId,
+        'skill_id': skillId,
+        'input': input,
+        if (accessToken != null && accessToken.isNotEmpty)
+          'access_token': accessToken,
+      }, (j) => (j['job'] as Map).cast<String, dynamic>());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Poll a single skill job for status + result.
+  Future<Map<String, dynamic>?> getSkillJob({
+    required String userId,
+    required String jobId,
+  }) async {
+    try {
+      return await _post('/v1/skills/jobs/get', <String, dynamic>{
+        'user_id': userId,
+        'job_id': jobId,
+      }, (j) => (j['job'] as Map).cast<String, dynamic>());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// List the user's recent skill jobs for the activity feed.
+  Future<List<Map<String, dynamic>>> recentSkillJobs({
+    required String userId,
+    String? skillId,
+    int limit = 50,
+  }) async {
+    try {
+      return await _post('/v1/skills/jobs/recent', <String, dynamic>{
+        'user_id': userId,
+        if (skillId != null) 'skill_id': skillId,
+        'limit': limit,
+      }, (j) {
+        final raw = (j['jobs'] as List?) ?? const [];
+        return raw
+            .whereType<Map>()
+            .map((m) => m.cast<String, dynamic>())
+            .toList();
+      });
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Approve an `awaiting_consent` job.
+  Future<bool> approveSkillJob({
+    required String userId,
+    required String jobId,
+  }) async {
+    try {
+      await _post('/v1/skills/jobs/approve', <String, dynamic>{
+        'user_id': userId,
+        'job_id': jobId,
+      }, (_) => null);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> cancelSkillJob({
+    required String userId,
+    required String jobId,
+  }) async {
+    try {
+      await _post('/v1/skills/jobs/cancel', <String, dynamic>{
+        'user_id': userId,
+        'job_id': jobId,
+      }, (_) => null);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // --- Opportunities --------------------------------------------------
+
+  /// Browse the shared opportunity catalog. `kind` filters to
+  /// job/grant/competition/scholarship/fellowship/event; `query` is an
+  /// FTS5 search over title + org + summary + tags.
+  Future<List<Map<String, dynamic>>> listOpportunities({
+    String? kind,
+    String? query,
+    bool remoteOnly = false,
+    int limit = 40,
+  }) async {
+    try {
+      return await _post('/v1/opportunities/list', <String, dynamic>{
+        if (kind != null && kind.isNotEmpty) 'kind': kind,
+        if (query != null && query.isNotEmpty) 'query': query,
+        if (remoteOnly) 'remote_only': true,
+        'limit': limit,
+      }, (j) {
+        final raw = (j['opportunities'] as List?) ?? const [];
+        return raw
+            .whereType<Map>()
+            .map((m) => m.cast<String, dynamic>())
+            .toList();
+      });
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Mark an opportunity with per-user state: `saved`, `hidden`,
+  /// `applied`, `rejected`, or `new` to clear.
+  Future<bool> saveOpportunity({
+    required String userId,
+    required String opportunityId,
+    required String status,
+  }) async {
+    try {
+      await _post('/v1/opportunities/save', <String, dynamic>{
+        'user_id': userId,
+        'opportunity_id': opportunityId,
+        'status': status,
+      }, (_) => null);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // --- Venmail OTP auth ---------------------------------------------------
+
+  /// Request a one-time code for the given Venmail email.
+  /// Returns true when the email was found and the code was sent.
+  Future<bool> venMailRequestOtp({required String email}) async {
+    try {
+      return await _post('/v1/oauth/venmail/request-otp', <String, dynamic>{
+        'email': email,
+      }, (j) => (j['ok'] as bool?) ?? false);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Exchange email + OTP for a Venmail JWT token.
+  /// Returns null on failure (wrong code, expired, etc.).
+  Future<VenmailTokens?> venMailVerifyOtp({
+    required String email,
+    required String otp,
+  }) async {
+    try {
+      return await _post('/v1/oauth/venmail/verify-otp', <String, dynamic>{
+        'email': email,
+        'otp': otp,
+      }, (j) => VenmailTokens(
+            token: j['token'] as String,
+            email: j['email'] as String,
+            name: (j['name'] as String?) ?? '',
+          ));
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Tokens returned after a successful Venmail OTP verification.
+class VenmailTokens {
+  const VenmailTokens({
+    required this.token,
+    required this.email,
+    required this.name,
+  });
+
+  final String token;
+  final String email;
+  final String name;
 }
 
 /// Exception type for every gateway failure. Callers branch on [status].

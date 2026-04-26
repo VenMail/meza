@@ -157,6 +157,52 @@ class _EnvelopePainter extends CustomPainter {
   bool shouldRepaint(covariant _) => false;
 }
 
+/// Venmail "V" glyph — an envelope silhouette with a V-shaped flap.
+class VenmailGlyph extends StatelessWidget {
+  const VenmailGlyph({super.key, this.size = 22});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: size,
+      child: CustomPaint(painter: _VenmailPainter()),
+    );
+  }
+}
+
+class _VenmailPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = const Color(0xFFEA580C)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.shortestSide * 0.09
+      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.round;
+
+    final pad = size.width * 0.1;
+    final rect = Rect.fromLTRB(
+      pad, pad + size.height * 0.1,
+      size.width - pad, size.height - pad,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, Radius.circular(size.width * 0.08)),
+      p,
+    );
+    // V-shaped open flap from top corners → centre-bottom of top edge.
+    final flapMid = Offset(rect.center.dx, rect.top + size.height * 0.3);
+    final flap = Path()
+      ..moveTo(rect.left, rect.top)
+      ..lineTo(flapMid.dx, flapMid.dy)
+      ..lineTo(rect.right, rect.top);
+    canvas.drawPath(flap, p);
+  }
+
+  @override
+  bool shouldRepaint(covariant _) => false;
+}
+
 class AtSignGlyph extends StatelessWidget {
   const AtSignGlyph({super.key, this.size = 22, this.color});
   final double size;

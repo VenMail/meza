@@ -98,6 +98,16 @@ class MezaCharacterController extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ── Always-listening state ─────────────────────────────────────
+  bool _alwaysListening = false;
+  bool get alwaysListening => _alwaysListening;
+
+  void setAlwaysListening(bool active) {
+    if (_alwaysListening == active) return;
+    _alwaysListening = active;
+    notifyListeners();
+  }
+
   // ── reactions ─────────────────────────────────────────────────
 
   MezaReaction? consumeReaction() {
@@ -514,7 +524,10 @@ class _MezaCharacterState extends State<MezaCharacter>
                     panDy: _panDelta.dy * 0.18,
                     gazeOffset: _gazeCurrent,
                     pupilSharpness: startlePulse +
-                        (widget.mood == MezaMood.alert ? 0.5 : 0),
+                        (widget.mood == MezaMood.alert ? 0.5 : 0) +
+                        ((widget.controller?.alwaysListening ?? false)
+                            ? 1.5
+                            : 0),
                     mouth: mouthShape,
                     speakingGlow:
                         widget.controller?.speaking ?? false ? 0.18 : 0,

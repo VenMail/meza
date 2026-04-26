@@ -12,9 +12,7 @@
 //      User can swipe to advance or wait for auto-advance after audio ends.
 //   4. Done: "You're all caught up." → onComplete.
 //
-// TTS:
-//   • Web  → WebTtsService (Kokoro via HTTP, dart:html AudioElement).
-//   • Native → MezaTts (flutter_tts + KokoroTts fallback via Riverpod).
+// TTS: routed through MezaTts (gateway relay, Cartesia → Kokoro).
 
 import 'dart:async';
 
@@ -27,8 +25,6 @@ import '../companion/meza_speech.dart';
 import '../design/tokens.dart';
 import '../digest/digest_model.dart';
 import '../tts/meza_tts.dart';
-import '../tts/web_tts_stub.dart'
-    if (dart.library.html) '../tts/web_tts.dart';
 
 class BriefingIntro extends ConsumerStatefulWidget {
   const BriefingIntro({
@@ -59,7 +55,6 @@ class _BriefingIntroState extends ConsumerState<BriefingIntro> {
 
   final _meza = MezaCharacterController();
   late final SpeechDriver _driver;
-  final _webTts = WebTtsService();
   final _pageCtrl = PageController();
 
   bool _autoAdvancing = false;
@@ -106,22 +101,17 @@ class _BriefingIntroState extends ConsumerState<BriefingIntro> {
   Future<void> _speak(String text) async {
     _driver.cancel();
     final t0 = DateTime.now();
-    if (kIsWeb) {
-      await _webTts.speak(text);
-    } else {
-      final ttsAsync = ref.read(mezaTtsProvider);
-      final completer = Completer<void>();
-      ttsAsync.whenData((tts) async {
-        await tts.speak(text, driver: _driver);
-        if (!completer.isCompleted) completer.complete();
-      });
-      // If TTS provider not ready yet, fire-and-forget.
-      if (ttsAsync.hasValue) {
-        await completer.future.timeout(
-          const Duration(seconds: 60),
-          onTimeout: () {},
-        );
-      }
+    final ttsAsync = ref.read(mezaTtsProvider);
+    final completer = Completer<void>();
+    ttsAsync.whenData((tts) async {
+      await tts.speak(text, driver: _driver);
+      if (!completer.isCompleted) completer.complete();
+    });
+    if (ttsAsync.hasValue) {
+      await completer.future.timeout(
+        const Duration(seconds: 60),
+        onTimeout: () {},
+      );
     }
     // Safety floor: ensure text is visible for a minimum reading time even
     // when TTS is silent (API down, first load before audio unlocked).
@@ -228,7 +218,8 @@ class _BriefingIntroState extends ConsumerState<BriefingIntro> {
     if (_autoAdvancing) return; // driven programmatically, don't re-read
     // User swiped manually — cancel current audio and read the new card.
     _driver.cancel();
-    _webTts.stop();
+    final ttsAsync = ref.read(mezaTtsProvider);
+    ttsAsync.whenData((tts) => tts.stop());
     _readCard(index);
   }
 

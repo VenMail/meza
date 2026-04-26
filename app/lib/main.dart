@@ -7,6 +7,7 @@ import 'api/dto.dart';
 import 'api/gateway_client.dart';
 import 'api/providers.dart';
 import 'app/app_shell.dart';
+import 'audio/audio_session_config.dart';
 import 'app/failure_banner.dart';
 import 'briefings/briefing_model.dart';
 import 'design/tokens.dart';
@@ -16,7 +17,9 @@ import 'mail/token_store.dart';
 import 'notifications/mail_notifications.dart';
 import 'onboarding/briefing_intro.dart';
 import 'onboarding/google_signin.dart';
+import 'onboarding/imap_connect.dart';
 import 'onboarding/onboarding_flow.dart';
+import 'onboarding/venmail_signin.dart';
 import 'outreach/first_contact_dialog.dart';
 
 Future<void> main() async {
@@ -25,6 +28,10 @@ Future<void> main() async {
   // here (10-50ms) because the user benefits from a warm channel on
   // first launch when they connect a mailbox.
   await MailNotificationService.init();
+  // Configure platform audio session (iOS voiceChat echo cancellation,
+  // Android audio focus). Web: no-op. Fire-and-forget so a slow platform
+  // call doesn't block the splash.
+  unawaited(AudioSessionConfig.configure());
   runApp(const ProviderScope(child: MezaamApp()));
 }
 
@@ -75,6 +82,10 @@ class _EntryState extends ConsumerState<_Entry> {
   /// Cached access token — set after Gmail sign-in so the briefing fetch
   /// can pass it to the gateway for real email data.
   String? _googleAccessToken;
+
+  /// Cached IMAP form values — preserved across failed attempts so the
+  /// user doesn't re-type everything. Cleared on explicit Cancel only.
+  ImapInitialValues? _lastImapValues;
 
   /// Personality.md generated once per session from the user's inbox.
   /// Passed to every flashcard fetch + dive-in ask so Meza speaks with
@@ -332,6 +343,26 @@ class _EntryState extends ConsumerState<_Entry> {
                       // Cache the access token so the briefing fetch
                       // can pass it to the gateway for real email data.
                       _googleAccessToken = tokens.readAccessToken();
+                      // Register the refresh token with the server-side
+                      // ingester so Gmail keeps syncing into the tenant
+                      // SQLite even when the device is offline.
+                      final refresh = tokens.readRefreshToken();
+                      final email = tokens.readEmail();
+                      if (refresh != null && refresh.isNotEmpty &&
+                          email != null && email.isNotEmpty) {
+                        final client = ref.read(gatewayClientProvider);
+                        final userId = ref.read(currentUserIdProvider);
+                        unawaited(
+                          client
+                              .mailAccountAdd(
+                                userId: userId,
+                                email: email,
+                                refreshToken: refresh,
+                                accessToken: _googleAccessToken,
+                              )
+                              .then((_) => client.mailSyncRun(userId: userId)),
+                        );
+                      }
                       // Kick off personality build in the background so
                       // the first briefing tap feels instant.
                       unawaited(_ensurePersonality());
@@ -343,9 +374,44 @@ class _EntryState extends ConsumerState<_Entry> {
                       'register our app with Microsoft first.',
                     );
                   case 'imap':
-                    return const MailConnectResult.failure(
-                      'IMAP signup is coming in the next build.',
+                    final gwClient = ref.read(gatewayClientProvider);
+                    final creds = await showImapConnectSheet(
+                      context,
+                      initial: _lastImapValues,
+                      gateway: gwClient,
                     );
+                    if (creds == null) {
+                      // Explicit cancel — clear saved values
+                      setState(() => _lastImapValues = null);
+                      return const MailConnectResult.failure('Sign-in cancelled.');
+                    }
+                    // Preserve for next attempt (cleared on success below)
+                    setState(() => _lastImapValues = creds.toInitialValues());
+                    final imapUserId = ref.read(currentUserIdProvider);
+                    final ok = await gwClient.mailAccountAddImap(
+                      userId: imapUserId,
+                      email: creds.email,
+                      host: creds.host,
+                      port: creds.port,
+                      tls: creds.tls,
+                      username: creds.username,
+                      password: creds.password,
+                    );
+                    if (ok == null) {
+                      return const MailConnectResult.failure(
+                        "Couldn't connect with those credentials. Double-check the host/port/app password.",
+                      );
+                    }
+                    setState(() => _lastImapValues = null);
+                    unawaited(gwClient.mailSyncRun(userId: imapUserId));
+                    return MailConnectResult.success(creds.email);
+                  case 'venmail':
+                    final vmClient = ref.read(gatewayClientProvider);
+                    final vmResult = await showVenmailSignInSheet(context, vmClient);
+                    if (vmResult == null) {
+                      return const MailConnectResult.failure('Sign-in cancelled.');
+                    }
+                    return MailConnectResult.success(vmResult.email);
                   default:
                     return const MailConnectResult.failure(
                       'Unknown provider.',

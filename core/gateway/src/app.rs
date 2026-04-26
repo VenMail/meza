@@ -22,8 +22,9 @@ use mezaam_relationships::{EmergentScheduler, InteractionSource};
 use mezaam_router::Router;
 
 use crate::{
-    briefings, digest, growth, health, imap, mail_ingest, mailmap, m5, memory, notification,
-    oauth_google, outreach, recovery, relationships, search, soul, triage, turn,
+    attachments, autonomous, briefings, calendar, digest, growth, health, imap, mail_ingest, mail_sync, mailmap, m5,
+    memory, notification, oauth_google, oauth_venmail, opportunities, outreach, recovery,
+    relationships, search, skills, soul, stt_relay, tovbase, triage, tts_relay, turn,
 };
 
 /// Shared handler state. All handles are `Arc`-cheap to clone; the app
@@ -49,6 +50,8 @@ pub struct AppState {
     pub imap: imap::ImapState,
     /// Google OAuth proxy — mezaam.com holds the client_secret.
     pub oauth_google: oauth_google::OauthGoogleState,
+    /// Venmail OTP auth proxy.
+    pub oauth_venmail: oauth_venmail::OauthVenmailState,
     /// Stateless mail-ingest endpoint (direct-Gmail path, no Venmail).
     pub mail_ingest: mail_ingest::MailIngestState,
     /// Voice-first triage classifier (sender × relationship × rules).
@@ -57,6 +60,26 @@ pub struct AppState {
     pub digest: digest::DigestState,
     /// Groq-powered newscaster briefings — personality + 3-card flash.
     pub briefings: briefings::BriefingsState,
+    /// Skills framework — registry + per-tenant job runners.
+    pub skills: skills::SkillsState,
+    /// Shared opportunity catalog + per-user save/apply state.
+    pub opportunities: opportunities::OpportunitiesState,
+    /// Attachment metadata + blob (MinIO / filesystem) access.
+    pub attachments: attachments::AttachmentsState,
+    /// Gmail ingester — per-user sync loops, delta + apply surface.
+    pub mail_sync: mail_sync::MailSyncState,
+    /// Realtime STT relay (Speechmatics → Deepgram → Groq fallback).
+    pub stt_relay: stt_relay::SttRelayConfig,
+    /// Realtime TTS relay (Cartesia → Kokoro fallback).
+    pub tts_relay: tts_relay::TtsRelayConfig,
+    /// Tovbase (trustgate) sender enrichment — trust score, bio, profiles.
+    pub tovbase: tovbase::TovbaseState,
+}
+
+impl axum::extract::FromRef<AppState> for tovbase::TovbaseState {
+    fn from_ref(s: &AppState) -> Self {
+        s.tovbase.clone()
+    }
 }
 
 impl axum::extract::FromRef<AppState> for growth::GrowthState {
@@ -190,6 +213,16 @@ pub fn build_app(state: AppState) -> AxumRouter {
             "/v1/oauth/google/refresh",
             post(oauth_google::handle_refresh),
         )
+        // Venmail OTP auth proxy.
+        .route(
+            "/v1/oauth/venmail/request-otp",
+            post(oauth_venmail::handle_request_otp),
+        )
+        .route(
+            "/v1/oauth/venmail/verify-otp",
+            post(oauth_venmail::handle_verify_otp),
+        )
+        .route("/v1/oauth/venmail/me", get(oauth_venmail::handle_me))
         // Stateless direct-Gmail / direct-IMAP ingest path.
         .route("/v1/mail/ingest", post(mail_ingest::handle_ingest))
         // Voice-first triage (sender × relationship × rules).
@@ -211,6 +244,67 @@ pub fn build_app(state: AppState) -> AxumRouter {
         )
         // Voice dive-in on a specific card.
         .route("/v1/briefings/ask", post(briefings::handle_ask))
+        // Acknowledge briefed items so they're skipped on future runs.
+        .route("/v1/briefings/ack", post(briefings::handle_ack_items))
+        // Summarise a specific date range (classic mail view action).
+        .route(
+            "/v1/briefings/summarize_range",
+            post(briefings::handle_summarize_range),
+        )
+        // Skills framework.
+        .route("/v1/skills/list", get(skills::handle_list))
+        .route("/v1/skills/invoke", post(skills::handle_invoke))
+        .route("/v1/skills/jobs/get", post(skills::handle_job_get))
+        .route("/v1/skills/jobs/recent", post(skills::handle_job_recent))
+        .route("/v1/skills/jobs/approve", post(skills::handle_job_approve))
+        .route("/v1/skills/jobs/cancel", post(skills::handle_job_cancel))
+        // Shared opportunity catalog.
+        .route("/v1/opportunities/list", post(opportunities::handle_list))
+        .route("/v1/opportunities/get", post(opportunities::handle_get))
+        .route("/v1/opportunities/save", post(opportunities::handle_save))
+        // Attachment metadata + blob access.
+        .route("/v1/attachments/presign_put", post(attachments::handle_presign_put))
+        .route("/v1/attachments/presign_get", post(attachments::handle_presign_get))
+        .route("/v1/attachments/confirm", post(attachments::handle_confirm))
+        .route("/v1/attachments/upload", post(attachments::handle_upload))
+        .route("/v1/attachments/list", post(attachments::handle_list))
+        .route(
+            "/v1/attachments/:user_id/:attachment_id/stream",
+            get(attachments::handle_stream),
+        )
+        // Mail sync (Gmail ingester).
+        .route("/v1/mail/accounts/add", post(mail_sync::handle_account_add))
+        .route(
+            "/v1/mail/accounts/add_imap",
+            post(mail_sync::handle_account_add_imap),
+        )
+        .route(
+            "/v1/mail/accounts/test_imap",
+            post(mail_sync::handle_test_imap),
+        )
+        .route("/v1/mail/sync/run", post(mail_sync::handle_sync_run))
+        .route("/v1/mail/delta", post(mail_sync::handle_delta))
+        .route("/v1/mail/apply", post(mail_sync::handle_apply))
+        // Google Calendar bridge for accept_meeting / propose_time.
+        // Same OAuth refresh token as Gmail; needs `calendar.events`.
+        .route("/v1/calendar/insert", post(calendar::handle_insert))
+        .route("/v1/calendar/respond", post(calendar::handle_respond))
+        // Autonomous-action audit + undo. The chip in the app shell
+        // calls these to render "Mezaam took N actions" and revert
+        // any executed action while it's still inside its undo window.
+        .route("/v1/autonomous/log", post(autonomous::handle_log))
+        .route("/v1/autonomous/undo", post(autonomous::handle_undo))
+        // Realtime voice relays — WebSocket. Keys stay on server; client
+        // never sees provider credentials. See stt_relay.rs / tts_relay.rs.
+        .route("/v1/stt/stream", get(stt_relay::handle_stream))
+        .route("/v1/tts/stream", get(tts_relay::handle_stream))
+        // Tovbase sender enrichment — trust score, bio, profile links.
+        .route("/v1/tov/enrich", get(tovbase::enrich_handler))
+        // Per-message fetch (Tier 3 full body + attachment metadata).
+        .route(
+            "/v1/mail/messages/:message_id",
+            get(mail_sync::handle_message_get),
+        )
         .with_state(state)
 }
 
@@ -370,10 +464,22 @@ pub(crate) mod tests {
                 proactive_llm: Arc::new(NoopProactiveLlm),
                 imap: crate::imap::ImapState::new(),
                 oauth_google: crate::oauth_google::OauthGoogleState::new(),
+                oauth_venmail: crate::oauth_venmail::OauthVenmailState::new(),
                 mail_ingest: crate::mail_ingest::MailIngestState::new(),
                 triage: crate::triage::TriageState::new(),
                 digest: crate::digest::DigestState::new(),
-                briefings: crate::briefings::BriefingsState { llm: None },
+                briefings: crate::briefings::BriefingsState::new(),
+                skills: crate::skills::SkillsState::new(
+                    mezaam_skills::SkillRegistry::new(),
+                ),
+                opportunities: crate::opportunities::OpportunitiesState::new(),
+                attachments: crate::attachments::AttachmentsState::new(),
+                mail_sync: crate::mail_sync::MailSyncState::new(
+                    crate::oauth_google::OauthGoogleState::new(),
+                ),
+                stt_relay: crate::stt_relay::SttRelayConfig::default(),
+                tts_relay: crate::tts_relay::TtsRelayConfig::default(),
+                tovbase: crate::tovbase::TovbaseState::from_env(),
             },
             consent,
         )
