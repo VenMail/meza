@@ -1,3 +1,4 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../mail/mail_store.dart';
@@ -56,4 +57,18 @@ final pendingDraftsProvider = FutureProvider.autoDispose<List<Draft>>((ref) asyn
 /// for list / search; writers enqueue into its `outbound_queue`.
 final mailStoreProvider = FutureProvider<MailStore>((ref) async {
   return MailStore.open();
+});
+
+/// Network connectivity state. Uses connectivity_plus to detect
+/// WiFi, mobile data, or offline state.
+final connectivityProvider = StreamProvider<List<ConnectivityResult>>((ref) {
+  return Connectivity().onConnectivityChanged;
+});
+
+/// Combined online status — true if any connection available, false if none.
+/// Checks if any result in the list is not ConnectivityResult.none.
+final isOnlineProvider = Provider<bool>((ref) {
+  final results = ref.watch(connectivityProvider).valueOrNull;
+  if (results == null || results.isEmpty) return true; // Assume online when unknown
+  return results.any((r) => r != ConnectivityResult.none);
 });

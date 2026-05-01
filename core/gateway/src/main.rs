@@ -14,27 +14,27 @@ use mezaam_cache::{
 };
 use mezaam_companion::{Companion, ResurfacingState};
 use mezaam_gateway::{
+    attachments::AttachmentsState,
+    briefings::BriefingsState,
     build_app,
+    digest::DigestState,
     growth::{NoopGrowthLlm, NoopWikipedia},
     imap::ImapState,
-    mail_sync::MailSyncState,
-    attachments::AttachmentsState,
+    llm_adapter::ErasedGroq,
     mail_ingest::MailIngestState,
+    mail_sync::MailSyncState,
     mailmap::NoopProactiveLlm,
     oauth_google::OauthGoogleState,
+    oauth_venmail::OauthVenmailState,
     opportunities::OpportunitiesState,
-    llm_adapter::ErasedGroq,
     skill_impls::{
-        BrowserRunTask, OpportunityApplyAssist, OpportunityAutoApply, OpportunityDiscover,
-        QuizAsk, WhatsAppSendDm,
+        BrowserRunTask, OpportunityApplyAssist, OpportunityAutoApply, OpportunityDiscover, QuizAsk,
+        WhatsAppSendDm,
     },
     skills::SkillsState,
     triage::TriageState,
-    digest::DigestState,
-    briefings::BriefingsState,
     AppState,
 };
-use mezaam_skills::SkillRegistry;
 use mezaam_memory::{InMemoryStore, PersonId};
 use mezaam_outreach::{
     ConsentSource, InMemoryContactHistory, MessageDeliverer, MockDeliverer, OutreachEngine,
@@ -48,6 +48,7 @@ use mezaam_relationships::{
     EmergentScheduler, InteractionLog, InteractionSource, SchedulerCaps, SchedulerError,
 };
 use mezaam_router::{LlmProvider, MockProvider, Router};
+use mezaam_skills::SkillRegistry;
 use parking_lot::RwLock;
 use std::collections::HashMap;
 use tracing_subscriber::EnvFilter;
@@ -133,6 +134,7 @@ async fn main() -> anyhow::Result<()> {
         proactive_llm: Arc::new(NoopProactiveLlm),
         imap: ImapState::new(),
         oauth_google: OauthGoogleState::new(),
+        oauth_venmail: OauthVenmailState::new(),
         mail_ingest: MailIngestState::new(),
         triage: TriageState::new(),
         digest: DigestState::new(),

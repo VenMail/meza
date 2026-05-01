@@ -1,0 +1,19 @@
+[Unit]
+Description=Mezaam Waitlist Server
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /var/www/mezaam-waitlist/waitlist_server.py
+WorkingDirectory=/var/www/mezaam-waitlist
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mezaam-waitlist
+Environment=WAITLIST_PORT=9050
+Environment=WAITLIST_DB=/var/www/mezaam-waitlist/signups.db
+EnvironmentFile=/var/www/mezaam-waitlist/.env
+
+[Install]
+WantedBy=multi-user.target

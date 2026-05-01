@@ -1,12 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/dto.dart';
+import '../api/providers.dart';
 import '../briefings/briefing_deck.dart';
 import '../briefings/briefing_model.dart';
 import '../briefings/briefing_scroll_view.dart';
 import '../briefings/classic_mail_view.dart';
+import '../briefings/sync_banner.dart';
+import '../mail/mail_store.dart';
 import '../briefings/view_mode.dart';
 import '../briefings/view_mode_switcher.dart';
 import '../checkin/daily_checkin.dart';
@@ -285,6 +289,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         bottom: false, // WebInstallBanner handles its own SafeArea bottom
         child: Column(
           children: [
+            // Sync status banner — shows offline state or stale sync.
+            const _SyncStatusBanner(),
             // Main interactive surface — companion view + overlaid chrome.
             Expanded(
               child: Stack(
@@ -1103,6 +1109,64 @@ class _DigestCardTile extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Sync status banner that queries the mail store for last sync time.
+/// Shows offline state when the gateway is unreachable or sync is stale.
+class _SyncStatusBanner extends ConsumerWidget {
+  const _SyncStatusBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final storeAsync = ref.watch(mailStoreProvider);
+
+    return storeAsync.when(
+      data: (store) => FutureBuilder<List<MailAccount>>(
+        future: store.listAccounts(),
+        builder: (context, snap) {
+          if (!snap.hasData || snap.data!.isEmpty) {
+            return const SizedBox.shrink();
+          }
+          // Find the most recent sync across all accounts
+          final accounts = snap.data!;
+          final lastSync = accounts
+              .where((MailAccount a) => a.lastSyncAtMs != null)
+              .map((MailAccount a) => a.lastSyncAtMs!)
+              .fold<int>(0, (int max, int t) => t > max ? t : max);
+
+          final hasSync = lastSync > 0;
+          final lastSyncedAt = hasSync
+              ? DateTime.fromMillisecondsSinceEpoch(lastSync)
+              : null;
+
+          // Real connectivity state from connectivity_plus
+          final isOnline = ref.watch(isOnlineProvider);
+
+          return SyncBanner(
+            status: SyncStatus(
+              online: isOnline,
+              lastSyncedAt: lastSyncedAt,
+            ),
+            onRefresh: () async {
+              // Trigger sync for all accounts via gateway
+              HapticFeedback.selectionClick();
+              final client = ref.read(gatewayClientProvider);
+              final userId = ref.read(currentUserIdProvider);
+              if (userId.isNotEmpty) {
+                try {
+                  await client.mailSyncRun(userId: userId);
+                } catch (e) {
+                  debugPrint('Sync trigger failed: $e');
+                }
+              }
+            },
+          );
+        },
+      ),
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
     );
   }
 }

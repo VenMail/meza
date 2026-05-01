@@ -18,7 +18,10 @@ pub mod pipeline;
 pub mod redact;
 pub mod types;
 
-pub use flashcards::{ask_about_card, generate_flashcards, BriefingCard, BriefingCategory, BriefingSet};
+pub use flashcards::{
+    ask_about_card, generate_flashcards, BriefingCard, BriefingCategory, BriefingSet, Confidence,
+    RecommendedAction, RecommendedActionKind,
+};
 pub use personality::{build_personality, PersonalityDoc};
 pub use types::{EmailEnvelope, EmailLite};
 

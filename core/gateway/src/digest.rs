@@ -322,7 +322,11 @@ fn triage_msg(msg: &Value) -> Option<EnrichedVerdict> {
     } else {
         from.clone()
     };
-    let from_display = if from_display.is_empty() { from } else { from_display };
+    let from_display = if from_display.is_empty() {
+        from
+    } else {
+        from_display
+    };
 
     Some(EnrichedVerdict {
         verdict,
@@ -376,7 +380,11 @@ fn minimal_digest_from_raw(msgs: &[Value], name: &str, now: i64) -> anyhow::Resu
         } else {
             from.clone()
         };
-        let from_display = if from_display.is_empty() { from } else { from_display };
+        let from_display = if from_display.is_empty() {
+            from
+        } else {
+            from_display
+        };
 
         let thread_id = msg["threadId"].as_str().unwrap_or("").to_owned();
         let id = msg["id"].as_str().unwrap_or("").to_owned();

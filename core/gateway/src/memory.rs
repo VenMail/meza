@@ -286,7 +286,12 @@ mod tests {
             serde_json::json!({ "user_id": user, "note": good_note() }),
         )
         .await;
-        assert_eq!(st, StatusCode::OK, "body: {}", String::from_utf8_lossy(&body));
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "body: {}",
+            String::from_utf8_lossy(&body)
+        );
         let c: CaptureResponse = serde_json::from_slice(&body).unwrap();
         assert_eq!(c.memory_version, 1);
 
@@ -385,7 +390,12 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(st, StatusCode::OK, "body: {}", String::from_utf8_lossy(&body));
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "body: {}",
+            String::from_utf8_lossy(&body)
+        );
         let receipt: ForgetReceipt = serde_json::from_slice(&body).unwrap();
         assert_eq!(receipt.memories_purged, 2);
         assert!(receipt.new_memory_version > 2);

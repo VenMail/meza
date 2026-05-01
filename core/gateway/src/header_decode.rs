@@ -77,10 +77,16 @@ fn parse_encoded_word(bytes: &[u8], start: usize) -> Option<(String, usize)> {
 
     // ?encoding?
     let encoding_start = charset_end + 1;
-    if encoding_start + 1 >= bytes.len() { return None; }
+    if encoding_start + 1 >= bytes.len() {
+        return None;
+    }
     let encoding_byte = bytes[encoding_start].to_ascii_uppercase();
-    if !matches!(encoding_byte, b'B' | b'Q') { return None; }
-    if bytes[encoding_start + 1] != b'?' { return None; }
+    if !matches!(encoding_byte, b'B' | b'Q') {
+        return None;
+    }
+    if bytes[encoding_start + 1] != b'?' {
+        return None;
+    }
 
     // ?payload?=
     let payload_start = encoding_start + 2;
@@ -91,7 +97,7 @@ fn parse_encoded_word(bytes: &[u8], start: usize) -> Option<(String, usize)> {
     let raw = match encoding_byte {
         b'B' => B64.decode(payload).ok()?,
         b'Q' => decode_q(payload),
-        _    => return None,
+        _ => return None,
     };
 
     let text = decode_charset(charset, &raw)?;
@@ -99,7 +105,10 @@ fn parse_encoded_word(bytes: &[u8], start: usize) -> Option<(String, usize)> {
 }
 
 fn find_byte(b: &[u8], from: usize, needle: u8) -> Option<usize> {
-    b[from..].iter().position(|&x| x == needle).map(|p| from + p)
+    b[from..]
+        .iter()
+        .position(|&x| x == needle)
+        .map(|p| from + p)
 }
 
 fn find_double(b: &[u8], from: usize, a: u8, c: u8) -> Option<usize> {
@@ -199,7 +208,7 @@ fn decode_windows_1252(bytes: &[u8]) -> String {
             0x9C => '\u{0153}',
             0x9E => '\u{017E}',
             0x9F => '\u{0178}',
-            _    => b as char,
+            _ => b as char,
         };
         out.push(c);
     }

@@ -139,7 +139,11 @@ mod tests {
     use mezaam_proto::{Channel, ConsentGrant, DataType};
     use tower::util::ServiceExt;
 
-    async fn post_json(app: axum::Router, uri: &str, body: serde_json::Value) -> (StatusCode, Vec<u8>) {
+    async fn post_json(
+        app: axum::Router,
+        uri: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, Vec<u8>) {
         let resp = app
             .oneshot(
                 Request::builder()
@@ -179,7 +183,12 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(st, StatusCode::OK, "body: {}", String::from_utf8_lossy(&body));
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "body: {}",
+            String::from_utf8_lossy(&body)
+        );
         let d: Draft = serde_json::from_slice(&body).unwrap();
 
         // 2. Pending list shows it.
@@ -208,7 +217,12 @@ mod tests {
             serde_json::json!({ "draft_id": d.id }),
         )
         .await;
-        assert_eq!(st, StatusCode::OK, "body: {}", String::from_utf8_lossy(&body));
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "body: {}",
+            String::from_utf8_lossy(&body)
+        );
         let d_sent: Draft = serde_json::from_slice(&body).unwrap();
         assert_eq!(d_sent.status, mezaam_outreach::DraftStatus::Sent);
     }

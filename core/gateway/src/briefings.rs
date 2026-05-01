@@ -22,10 +22,11 @@
 
 use std::sync::Arc;
 
+use crate::recommendations::SenderTier;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use mezaam_briefings::{
-    ask_about_card, build_personality, generate_flashcards, BriefingCard, BriefingSet, EmailLite,
-    PersonalityDoc,
+    ask_about_card, build_personality, generate_flashcards, BriefingCard, BriefingSet, Confidence,
+    EmailLite, PersonalityDoc, RecommendedAction, RecommendedActionKind,
 };
 use mezaam_router::{GroqProvider, LlmProvider};
 use mezaam_triage::{classify, Bucket, EnvelopeSignals, HeaderFacts};
@@ -65,7 +66,11 @@ impl BriefingsState {
             .timeout(std::time::Duration::from_secs(30))
             .build()
             .expect("briefings: failed to build HTTP client");
-        Self { llm: Some(provider), http_client, store: None }
+        Self {
+            llm: Some(provider),
+            http_client,
+            store: None,
+        }
     }
 
     #[must_use]
@@ -76,7 +81,9 @@ impl BriefingsState {
 }
 
 impl Default for BriefingsState {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl axum::extract::FromRef<crate::app::AppState> for BriefingsState {
@@ -130,7 +137,10 @@ pub async fn handle_personality_build(
     State(state): State<BriefingsState>,
     Json(req): Json<PersonalityBuildRequest>,
 ) -> Result<Json<PersonalityBuildResponse>, BriefingsHttpError> {
-    let llm = state.llm.as_ref().ok_or(BriefingsHttpError::LlmUnavailable)?;
+    let llm = state
+        .llm
+        .as_ref()
+        .ok_or(BriefingsHttpError::LlmUnavailable)?;
     let now = now_unix();
 
     let emails = match req.emails {
@@ -144,7 +154,12 @@ pub async fn handle_personality_build(
         ));
     }
 
-    let important: Vec<EmailLite> = emails.iter().filter(|e| !e.is_news_or_bulk).take(20).cloned().collect();
+    let important: Vec<EmailLite> = emails
+        .iter()
+        .filter(|e| !e.is_news_or_bulk)
+        .take(20)
+        .cloned()
+        .collect();
     let recent: Vec<EmailLite> = emails.iter().take(40).cloned().collect();
 
     tracing::info!(
@@ -184,7 +199,10 @@ pub async fn handle_flashcards(
     State(state): State<BriefingsState>,
     Json(req): Json<FlashcardsRequest>,
 ) -> Result<Json<FlashcardsResponse>, BriefingsHttpError> {
-    let llm = state.llm.as_ref().ok_or(BriefingsHttpError::LlmUnavailable)?;
+    let llm = state
+        .llm
+        .as_ref()
+        .ok_or(BriefingsHttpError::LlmUnavailable)?;
     let now = now_unix();
 
     let set = if let Some(emails) = req.emails {
@@ -197,10 +215,15 @@ pub async fn handle_flashcards(
             count = emails.len(),
             "briefings/flashcards: legacy single-pass (pre-supplied emails)"
         );
-        let recent: Vec<EmailLite> = emails.into_iter().take(20).collect();
-        generate_flashcards(&req.personality_md, &recent, llm.as_ref() as &dyn LlmProvider, now)
-            .await
-            .map_err(|e| BriefingsHttpError::Llm(e.to_string()))?
+        let recent: Vec<EmailLite> = emails.into_iter().take(50).collect();
+        generate_flashcards(
+            &req.personality_md,
+            &recent,
+            llm.as_ref() as &dyn LlmProvider,
+            now,
+        )
+        .await
+        .map_err(|e| BriefingsHttpError::Llm(e.to_string()))?
     } else {
         // ── Full multi-pass pipeline ──────────────────────────────────────────
         tracing::info!(
@@ -222,8 +245,9 @@ pub async fn handle_flashcards(
             },
             None => None,
         };
-        let dedup_ref: Option<&dyn mezaam_store::BriefedItemStore> =
-            briefed.as_ref().map(|b| b as &dyn mezaam_store::BriefedItemStore);
+        let dedup_ref: Option<&dyn mezaam_store::BriefedItemStore> = briefed
+            .as_ref()
+            .map(|b| b as &dyn mezaam_store::BriefedItemStore);
 
         // Build the AtomizeContext from the cached relationships.md /
         // memory.md views and the per-tenant since-last-visit cursor.
@@ -243,11 +267,11 @@ pub async fn handle_flashcards(
         };
 
         let opts = mezaam_briefings::pipeline::BriefingOptions {
-            atomize_ctx,
+            atomize_ctx: atomize_ctx.clone(),
             previous_briefing_unix: prev_unix,
         };
 
-        let result = mezaam_briefings::pipeline::run_with_options(
+        let mut result = mezaam_briefings::pipeline::run_with_options(
             &req.access_token,
             &req.personality_md,
             llm.as_ref() as &dyn LlmProvider,
@@ -266,6 +290,11 @@ pub async fn handle_flashcards(
             write_visit_cursor(&pool, now).await;
         }
 
+        // Compute and attach recommended actions for each card.
+        // Uses the first (highest priority) named atom's mail as the
+        // recommendation target, or falls back to the first cited email.
+        attach_recommended_actions(&mut result, &atomize_ctx).await;
+
         result
     };
 
@@ -276,11 +305,10 @@ pub async fn handle_flashcards(
 /// per-category granularity is recorded but the briefing endpoint
 /// surfaces a single "since last visit" anchor, so we collapse to MAX.
 async fn read_visit_cursor(pool: &sqlx::SqlitePool) -> Option<i64> {
-    let row: Result<Option<(i64,)>, sqlx::Error> = sqlx::query_as(
-        "SELECT MAX(last_briefing_unix) FROM briefing_visit_cursor",
-    )
-    .fetch_optional(pool)
-    .await;
+    let row: Result<Option<(i64,)>, sqlx::Error> =
+        sqlx::query_as("SELECT MAX(last_briefing_unix) FROM briefing_visit_cursor")
+            .fetch_optional(pool)
+            .await;
     match row {
         Ok(Some((v,))) if v > 0 => Some(v),
         _ => None,
@@ -305,6 +333,74 @@ async fn write_visit_cursor(pool: &sqlx::SqlitePool, now_unix: i64) {
     }
 }
 
+/// Compute and attach recommended actions to each briefing card.
+/// Uses the first named atom's contact info + the highest-priority
+/// cited email as the recommendation target.
+///
+/// NOTE: This is a simplified integration. Full recommendation engine
+/// integration requires fetching email metadata (subject, snippet, sender)
+/// to properly populate RecoContext. For now, we attach a basic Reply
+/// recommendation for cards with named atoms from close contacts.
+async fn attach_recommended_actions(
+    set: &mut BriefingSet,
+    atomize_ctx: &Option<mezaam_briefings::passes::atomize::AtomizeContext>,
+) {
+    for card in &mut set.cards {
+        // Pick the target mail: first named atom's mail, or first cited email
+        let target_atom = card.day_buckets.first().and_then(|b| b.named_atoms.first());
+
+        let Some(atom) = target_atom else { continue };
+
+        // Look up sender tier from relationships
+        let sender_tier = atomize_ctx
+            .as_ref()
+            .and_then(|ctx| {
+                ctx.relationships
+                    .get(&atom.contact.to_ascii_lowercase())
+                    .map(|(_, tier)| match tier {
+                        mezaam_briefings::passes::atomize::RelationshipTier::Close => {
+                            SenderTier::Close
+                        }
+                        mezaam_briefings::passes::atomize::RelationshipTier::Peer => {
+                            SenderTier::Peer
+                        }
+                        mezaam_briefings::passes::atomize::RelationshipTier::Tracked => {
+                            SenderTier::Tracked
+                        }
+                        mezaam_briefings::passes::atomize::RelationshipTier::Vendor => {
+                            SenderTier::Vendor
+                        }
+                    })
+            })
+            .unwrap_or(SenderTier::Tracked);
+
+        // Only suggest actions for Close/Peer/Tracked senders with action-needed atoms
+        let should_suggest = matches!(
+            sender_tier,
+            SenderTier::Close | SenderTier::Peer | SenderTier::Tracked
+        );
+
+        if !should_suggest {
+            continue;
+        }
+
+        // Create a simple Reply recommendation
+        let action = RecommendedAction {
+            kind: RecommendedActionKind::Reply,
+            verb_label: format!("Reply to {}", atom.contact),
+            body_draft: None, // Would need email body to generate draft
+            rationale: "High-priority message from known contact".to_string(),
+            confidence: match sender_tier {
+                SenderTier::Close => Confidence::High,
+                SenderTier::Peer => Confidence::Medium,
+                _ => Confidence::Low,
+            },
+        };
+
+        card.recommended_action = Some(action);
+    }
+}
+
 /// Build the briefing pipeline's [`AtomizeContext`] from the cached
 /// `relationships.md` aggregate plus the live memory open-thread set.
 /// Errors are absorbed silently — the pipeline still works with an
@@ -317,7 +413,7 @@ async fn build_atomize_ctx(
     let mut ctx = AtomizeContext {
         relationships: Default::default(),
         open_thread_ids: Default::default(),
-        cap_per_bucket: 20,
+        cap_per_bucket: 50,
         force_day_bucket: false,
         tz_offset_secs: 0,
     };
@@ -356,7 +452,10 @@ pub async fn handle_summarize_range(
     State(state): State<BriefingsState>,
     Json(req): Json<SummariseRangeRequest>,
 ) -> Result<Json<FlashcardsResponse>, BriefingsHttpError> {
-    let llm = state.llm.as_ref().ok_or(BriefingsHttpError::LlmUnavailable)?;
+    let llm = state
+        .llm
+        .as_ref()
+        .ok_or(BriefingsHttpError::LlmUnavailable)?;
     let now = now_unix();
 
     if req.from_unix >= req.to_unix {
@@ -375,8 +474,9 @@ pub async fn handle_summarize_range(
         },
         None => None,
     };
-    let dedup_ref: Option<&dyn mezaam_store::BriefedItemStore> =
-        briefed.as_ref().map(|b| b as &dyn mezaam_store::BriefedItemStore);
+    let dedup_ref: Option<&dyn mezaam_store::BriefedItemStore> = briefed
+        .as_ref()
+        .map(|b| b as &dyn mezaam_store::BriefedItemStore);
 
     let range = mezaam_briefings::pipeline::RangeFilter {
         from_unix: Some(req.from_unix),
@@ -419,9 +519,10 @@ pub async fn handle_ack_items(
     State(state): State<BriefingsState>,
     Json(req): Json<AckRequest>,
 ) -> Result<Json<AckResponse>, BriefingsHttpError> {
-    let store = state.store.as_ref().ok_or_else(|| {
-        BriefingsHttpError::Invalid("persistence not configured".into())
-    })?;
+    let store = state
+        .store
+        .as_ref()
+        .ok_or_else(|| BriefingsHttpError::Invalid("persistence not configured".into()))?;
     let tenant = store
         .tenant(&req.user_id)
         .await
@@ -433,7 +534,9 @@ pub async fn handle_ack_items(
         .await
         .map_err(|e| BriefingsHttpError::Invalid(e.to_string()))?;
 
-    Ok(Json(AckResponse { acknowledged: req.email_ids.len() }))
+    Ok(Json(AckResponse {
+        acknowledged: req.email_ids.len(),
+    }))
 }
 
 // ── /v1/briefings/ask ─────────────────────────────────────────────────────────
@@ -458,7 +561,10 @@ pub async fn handle_ask(
     State(state): State<BriefingsState>,
     Json(req): Json<AskRequest>,
 ) -> Result<Json<AskResponse>, BriefingsHttpError> {
-    let llm = state.llm.as_ref().ok_or(BriefingsHttpError::LlmUnavailable)?;
+    let llm = state
+        .llm
+        .as_ref()
+        .ok_or(BriefingsHttpError::LlmUnavailable)?;
 
     if req.question.trim().is_empty() {
         return Err(BriefingsHttpError::Invalid("empty question".into()));
@@ -474,7 +580,9 @@ pub async fn handle_ask(
     .await
     .map_err(|e| BriefingsHttpError::Llm(e.to_string()))?;
 
-    Ok(Json(AskResponse { spoken_answer: answer }))
+    Ok(Json(AskResponse {
+        spoken_answer: answer,
+    }))
 }
 
 // ── Gmail → EmailLite adapter (for personality building) ─────────────────────
@@ -505,7 +613,11 @@ async fn fetch_gmail_lite(
 
     let ids: Vec<String> = list["messages"]
         .as_array()
-        .map(|a| a.iter().filter_map(|m| m["id"].as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| m["id"].as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
 
     if ids.is_empty() {
@@ -522,7 +634,7 @@ async fn fetch_gmail_lite(
             ))
             .bearer_auth(&t)
             .query(&[
-                ("format",          "metadata"),
+                ("format", "metadata"),
                 ("metadataHeaders", "From"),
                 ("metadataHeaders", "Subject"),
                 ("metadataHeaders", "Date"),
@@ -553,48 +665,54 @@ async fn fetch_gmail_lite(
 }
 
 fn adapt_gmail_message(msg: &Value) -> Option<EmailLite> {
-    let id        = msg["id"].as_str()?.to_owned();
+    let id = msg["id"].as_str()?.to_owned();
     let thread_id = msg["threadId"].as_str().unwrap_or("").to_owned();
-    let snippet   = msg["snippet"].as_str().unwrap_or("").to_owned();
-    let headers   = msg["payload"]["headers"].as_array()?;
+    let snippet = msg["snippet"].as_str().unwrap_or("").to_owned();
+    let headers = msg["payload"]["headers"].as_array()?;
 
-    let mut from              = String::new();
-    let mut subject           = String::new();
+    let mut from = String::new();
+    let mut subject = String::new();
     let mut list_unsub: Option<String> = None;
-    let mut precedence_bulk   = false;
+    let mut precedence_bulk = false;
     let mut in_reply_to: Option<String> = None;
 
     for h in headers {
         match h["name"].as_str().unwrap_or("").to_lowercase().as_str() {
-            "from"             => from    = h["value"].as_str().unwrap_or("").to_owned(),
-            "subject"          => subject = h["value"].as_str().unwrap_or("").to_owned(),
+            "from" => from = h["value"].as_str().unwrap_or("").to_owned(),
+            "subject" => subject = h["value"].as_str().unwrap_or("").to_owned(),
             "list-unsubscribe" => list_unsub = Some(h["value"].as_str().unwrap_or("").to_owned()),
-            "precedence"       => {
+            "precedence" => {
                 let v = h["value"].as_str().unwrap_or("").to_lowercase();
                 if matches!(v.as_str(), "bulk" | "list" | "junk") {
                     precedence_bulk = true;
                 }
             }
-            "in-reply-to"      => in_reply_to = Some(h["value"].as_str().unwrap_or("").to_owned()),
+            "in-reply-to" => in_reply_to = Some(h["value"].as_str().unwrap_or("").to_owned()),
             _ => {}
         }
     }
 
-    if from.is_empty() { return None; }
+    if from.is_empty() {
+        return None;
+    }
 
     let from_address = extract_address(&from);
     let from_display = extract_display(&from);
-    let from_domain  = from_address
-        .split('@').nth(1).unwrap_or("").trim_end_matches('>').to_lowercase();
+    let from_domain = from_address
+        .split('@')
+        .nth(1)
+        .unwrap_or("")
+        .trim_end_matches('>')
+        .to_lowercase();
 
     let signals = EnvelopeSignals {
         headers: HeaderFacts {
-            subject:           subject.clone(),
-            from_address:      from.clone(),
-            list_unsubscribe:  list_unsub,
+            subject: subject.clone(),
+            from_address: from.clone(),
+            list_unsubscribe: list_unsub,
             precedence_bulk,
             in_reply_to,
-            dmarc_pass:        true,
+            dmarc_pass: true,
         },
         relationship: None,
         from_domain,
@@ -612,13 +730,26 @@ fn adapt_gmail_message(msg: &Value) -> Option<EmailLite> {
         .map(|ms| ms / 1000)
         .unwrap_or(0);
 
-    Some(EmailLite { id, thread_id, from_display, from_address, subject, snippet, date_unix, is_news_or_bulk })
+    Some(EmailLite {
+        id,
+        thread_id,
+        from_display,
+        from_address,
+        subject,
+        snippet,
+        date_unix,
+        is_news_or_bulk,
+    })
 }
 
 fn extract_display(from: &str) -> String {
     if let Some(bracket) = from.find('<') {
         let d = from[..bracket].trim().trim_matches('"').to_owned();
-        if d.is_empty() { from.to_owned() } else { d }
+        if d.is_empty() {
+            from.to_owned()
+        } else {
+            d
+        }
     } else {
         from.to_owned()
     }

@@ -84,7 +84,7 @@ pub struct AutonomousInput<'a> {
     pub mail_id: &'a str,
     pub sender_address: &'a str,
     pub sender_tier: SenderTier,
-    pub category: &'a str,         // 'personal' | 'career' | 'news_interests'
+    pub category: &'a str, // 'personal' | 'career' | 'news_interests'
     pub is_bulk: bool,
     pub has_unsubscribe_url: bool,
     /// Days since the message arrived.
@@ -107,10 +107,7 @@ pub fn plan_actions(
                 id: Uuid::new_v4().to_string(),
                 kind: AutonomousKind::LabelIntent,
                 mail_id: Some(i.mail_id.to_owned()),
-                payload_json: format!(
-                    r#"{{"label":"mezaam/{}"}}"#,
-                    i.category.replace('"', "")
-                ),
+                payload_json: format!(r#"{{"label":"mezaam/{}"}}"#, i.category.replace('"', "")),
             });
         }
         if policy.archive_cold_bulk
@@ -137,10 +134,7 @@ pub fn plan_actions(
                 id: Uuid::new_v4().to_string(),
                 kind: AutonomousKind::AutoUnsubscribeDismissed,
                 mail_id: Some(i.mail_id.to_owned()),
-                payload_json: format!(
-                    r#"{{"sender":"{}"}}"#,
-                    i.sender_address.replace('"', "")
-                ),
+                payload_json: format!(r#"{{"sender":"{}"}}"#, i.sender_address.replace('"', "")),
             });
         }
     }
@@ -185,8 +179,8 @@ pub async fn record_executed(
 
 fn kind_str(k: AutonomousKind) -> &'static str {
     match k {
-        AutonomousKind::LabelIntent              => "label_intent",
-        AutonomousKind::ArchiveColdBulk          => "archive_cold_bulk",
+        AutonomousKind::LabelIntent => "label_intent",
+        AutonomousKind::ArchiveColdBulk => "archive_cold_bulk",
         AutonomousKind::AutoUnsubscribeDismissed => "auto_unsubscribe_dismissed",
     }
 }
@@ -202,7 +196,9 @@ pub struct LogRequest {
     pub limit: u32,
 }
 
-fn default_limit() -> u32 { 50 }
+fn default_limit() -> u32 {
+    50
+}
 
 #[derive(Debug, Serialize)]
 pub struct LoggedAction {
@@ -233,9 +229,9 @@ pub enum LogError {
 impl axum::response::IntoResponse for LogError {
     fn into_response(self) -> axum::response::Response {
         let s = match &self {
-            Self::NoStore     => StatusCode::SERVICE_UNAVAILABLE,
+            Self::NoStore => StatusCode::SERVICE_UNAVAILABLE,
             Self::UnknownUser => StatusCode::NOT_FOUND,
-            Self::Db(_)       => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Db(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         (s, Json(serde_json::json!({"error": self.to_string()}))).into_response()
     }
@@ -252,31 +248,40 @@ pub async fn handle_log(
         .map_err(|_| LogError::UnknownUser)?
         .pool;
     let limit = req.limit.clamp(1, 500) as i64;
-    let rows: Vec<(String, String, Option<String>, String, i64, i64, Option<i64>)> =
-        sqlx::query_as(
-            r"SELECT id, kind, mail_id, payload_json, executed_at_unix,
+    let rows: Vec<(
+        String,
+        String,
+        Option<String>,
+        String,
+        i64,
+        i64,
+        Option<i64>,
+    )> = sqlx::query_as(
+        r"SELECT id, kind, mail_id, payload_json, executed_at_unix,
                      undoable_until_unix, undone_at_unix
               FROM autonomous_action_log
               ORDER BY executed_at_unix DESC
               LIMIT ?",
-        )
-        .bind(limit)
-        .fetch_all(&pool)
-        .await
-        .map_err(|e| LogError::Db(e.to_string()))?;
+    )
+    .bind(limit)
+    .fetch_all(&pool)
+    .await
+    .map_err(|e| LogError::Db(e.to_string()))?;
     let actions = rows
         .into_iter()
-        .map(|(id, kind, mail_id, payload_json, executed_at, undoable_until, undone_at)| {
-            LoggedAction {
-                id,
-                kind,
-                mail_id,
-                payload_json,
-                executed_at_unix: executed_at,
-                undoable_until_unix: undoable_until,
-                undone_at_unix: undone_at,
-            }
-        })
+        .map(
+            |(id, kind, mail_id, payload_json, executed_at, undoable_until, undone_at)| {
+                LoggedAction {
+                    id,
+                    kind,
+                    mail_id,
+                    payload_json,
+                    executed_at_unix: executed_at,
+                    undoable_until_unix: undoable_until,
+                    undone_at_unix: undone_at,
+                }
+            },
+        )
         .collect();
     Ok(Json(LogResponse { actions }))
 }
@@ -336,14 +341,12 @@ pub async fn handle_undo(
             expired: true,
         }));
     }
-    sqlx::query(
-        "UPDATE autonomous_action_log SET undone_at_unix = ? WHERE id = ?",
-    )
-    .bind(now)
-    .bind(&req.action_id)
-    .execute(&pool)
-    .await
-    .map_err(|e| LogError::Db(e.to_string()))?;
+    sqlx::query("UPDATE autonomous_action_log SET undone_at_unix = ? WHERE id = ?")
+        .bind(now)
+        .bind(&req.action_id)
+        .execute(&pool)
+        .await
+        .map_err(|e| LogError::Db(e.to_string()))?;
     // Reversing the underlying Gmail label / archive is the caller's
     // job — the gateway's `/v1/mail/apply` endpoint already accepts
     // those ops with idempotency keys, so the client wires the undo
@@ -359,7 +362,13 @@ pub async fn handle_undo(
 mod tests {
     use super::*;
 
-    fn input(bulk: bool, age: i64, opened: bool, dismiss: u32, tier: SenderTier) -> AutonomousInput<'static> {
+    fn input(
+        bulk: bool,
+        age: i64,
+        opened: bool,
+        dismiss: u32,
+        tier: SenderTier,
+    ) -> AutonomousInput<'static> {
         AutonomousInput {
             mail_id: "m1",
             sender_address: "news@theverge.com",
@@ -378,7 +387,7 @@ mod tests {
         let policy = AutonomousPolicy::default();
         let inputs = vec![
             input(true, 30, false, 0, SenderTier::Vendor),
-            input(true,  3, true,  0, SenderTier::Vendor),
+            input(true, 3, true, 0, SenderTier::Vendor),
         ];
         let actions = plan_actions(&inputs, &policy);
         let archives: Vec<_> = actions

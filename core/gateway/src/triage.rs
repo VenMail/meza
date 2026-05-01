@@ -99,7 +99,9 @@ pub async fn handle_classify(
     Json(req): Json<ClassifyRequest>,
 ) -> Result<Json<ClassifyResponse>, TriageError> {
     if req.messages.is_empty() {
-        return Err(TriageError::InvalidRequest("messages must be non-empty".into()));
+        return Err(TriageError::InvalidRequest(
+            "messages must be non-empty".into(),
+        ));
     }
     let verdicts = req
         .messages

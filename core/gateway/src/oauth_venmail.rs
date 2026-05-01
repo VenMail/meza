@@ -17,12 +17,7 @@
 
 use std::env;
 
-use axum::{
-    extract::State,
-    http::StatusCode,
-    response::IntoResponse,
-    Json,
-};
+use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -37,9 +32,7 @@ impl OauthVenmailState {
     pub fn new() -> Self {
         let base_url = env::var("VENMAIL_API_URL").ok().filter(|s| !s.is_empty());
         if base_url.is_none() {
-            tracing::warn!(
-                "VENMAIL_API_URL not set; /v1/oauth/venmail/* will return 503."
-            );
+            tracing::warn!("VENMAIL_API_URL not set; /v1/oauth/venmail/* will return 503.");
         }
         Self {
             client: reqwest::Client::new(),
@@ -48,9 +41,7 @@ impl OauthVenmailState {
     }
 
     fn base(&self) -> Result<&str, VenmailError> {
-        self.base_url
-            .as_deref()
-            .ok_or(VenmailError::NotConfigured)
+        self.base_url.as_deref().ok_or(VenmailError::NotConfigured)
     }
 }
 
@@ -90,11 +81,7 @@ impl IntoResponse for VenmailError {
             }
             Self::Network(_) => StatusCode::BAD_GATEWAY,
         };
-        (
-            status,
-            Json(serde_json::json!({"error": self.to_string()})),
-        )
-            .into_response()
+        (status, Json(serde_json::json!({"error": self.to_string()}))).into_response()
     }
 }
 
@@ -224,12 +211,7 @@ pub async fn handle_me(
         })?;
 
     let url = format!("{}/api/v1/mezaam/auth/me", state.base()?);
-    let resp = state
-        .client
-        .get(&url)
-        .bearer_auth(&token)
-        .send()
-        .await?;
+    let resp = state.client.get(&url).bearer_auth(&token).send().await?;
 
     let status = resp.status();
     if !status.is_success() {
@@ -249,13 +231,22 @@ pub async fn handle_me(
 /// `Bearer` scheme. Robust to leading whitespace and case-folding of
 /// the scheme (RFC 7235 says the auth-scheme is case-insensitive).
 fn bearer_from_headers(headers: &axum::http::HeaderMap) -> Option<String> {
-    let raw = headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
+    let raw = headers
+        .get(axum::http::header::AUTHORIZATION)?
+        .to_str()
+        .ok()?;
     let trimmed = raw.trim_start();
     let lower = trimmed.to_ascii_lowercase();
     let prefix = "bearer ";
-    if !lower.starts_with(prefix) { return None; }
+    if !lower.starts_with(prefix) {
+        return None;
+    }
     let token = trimmed[prefix.len()..].trim();
-    if token.is_empty() { None } else { Some(token.to_owned()) }
+    if token.is_empty() {
+        None
+    } else {
+        Some(token.to_owned())
+    }
 }
 
 #[cfg(test)]
@@ -266,7 +257,10 @@ mod tests {
     #[test]
     fn parses_bearer_header() {
         let mut h = HeaderMap::new();
-        h.insert(AUTHORIZATION, HeaderValue::from_static("Bearer abc.def.ghi"));
+        h.insert(
+            AUTHORIZATION,
+            HeaderValue::from_static("Bearer abc.def.ghi"),
+        );
         assert_eq!(bearer_from_headers(&h).as_deref(), Some("abc.def.ghi"));
     }
 
@@ -285,7 +279,10 @@ mod tests {
     #[test]
     fn non_bearer_scheme_rejected() {
         let mut h = HeaderMap::new();
-        h.insert(AUTHORIZATION, HeaderValue::from_static("Basic dXNlcjpwYXNz"));
+        h.insert(
+            AUTHORIZATION,
+            HeaderValue::from_static("Basic dXNlcjpwYXNz"),
+        );
         assert!(bearer_from_headers(&h).is_none());
     }
 }

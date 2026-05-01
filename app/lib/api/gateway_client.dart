@@ -761,6 +761,26 @@ class GatewayClient {
       return null;
     }
   }
+
+  /// Send feedback when user skips a recommended action.
+  /// Used by the recommendation engine to learn user preferences.
+  Future<bool> analyticsFeedback({
+    required String userId,
+    required String action,
+    required String contextJson,
+  }) async {
+    try {
+      await _post('/v1/analytics/feedback', <String, dynamic>{
+        'user_id': userId,
+        'action': action,
+        'context': contextJson,
+        'timestamp': DateTime.now().toIso8601String(),
+      }, (_) => null);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }
 
 /// Tokens returned after a successful Venmail OTP verification.

@@ -83,10 +83,7 @@ const OPEN_ASK_WINDOW_SECS: i64 = 14 * 86_400;
 /// Build `memory.md` from the live state of the tenant DB. Never
 /// fails the briefing — on db error returns an empty doc with the
 /// error logged so the pipeline keeps moving.
-pub async fn build(
-    pool: &SqlitePool,
-    now_unix: i64,
-) -> Result<MemoryDoc, MemoryDocError> {
+pub async fn build(pool: &SqlitePool, now_unix: i64) -> Result<MemoryDoc, MemoryDocError> {
     let active = active_threads(pool, now_unix).await.unwrap_or_default();
     let open_asks = open_asks(pool, now_unix).await.unwrap_or_default();
     let recently_closed = recently_closed(pool, now_unix).await.unwrap_or_default();
@@ -148,10 +145,7 @@ pub async fn build(
 
 /// Threads with both inbound and outbound traffic in the last 14 days.
 /// "Active" = both sides have spoken recently.
-async fn active_threads(
-    pool: &SqlitePool,
-    now_unix: i64,
-) -> Result<Vec<String>, MemoryDocError> {
+async fn active_threads(pool: &SqlitePool, now_unix: i64) -> Result<Vec<String>, MemoryDocError> {
     let cutoff = now_unix.saturating_sub(ACTIVE_WINDOW_SECS);
     let rows: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(
         r"SELECT thread_id,
@@ -189,10 +183,7 @@ async fn active_threads(
 
 /// Threads with the most recent message inbound (= awaiting your
 /// reply), within the open-ask window.
-async fn open_asks(
-    pool: &SqlitePool,
-    now_unix: i64,
-) -> Result<Vec<String>, MemoryDocError> {
+async fn open_asks(pool: &SqlitePool, now_unix: i64) -> Result<Vec<String>, MemoryDocError> {
     let cutoff = now_unix.saturating_sub(OPEN_ASK_WINDOW_SECS);
     // Subquery: for each thread find the latest message; keep the
     // ones whose latest is inbound and within window.
@@ -224,8 +215,8 @@ async fn open_asks(
             format!(
                 "{display} <{addr}> — {subj}. Awaiting your reply ({days_ago} d).",
                 display = display_from_address(&addr),
-                addr    = addr,
-                subj    = subject,
+                addr = addr,
+                subj = subject,
                 days_ago = days_ago,
             )
         })
@@ -235,10 +226,7 @@ async fn open_asks(
 /// Threads where the most recent message is outbound (you sent the
 /// last word) within the past 30 days but no reply has come in. Useful
 /// "let it rest" signal.
-async fn recently_closed(
-    pool: &SqlitePool,
-    now_unix: i64,
-) -> Result<Vec<String>, MemoryDocError> {
+async fn recently_closed(pool: &SqlitePool, now_unix: i64) -> Result<Vec<String>, MemoryDocError> {
     let cutoff = now_unix.saturating_sub(RECENT_CLOSED_SECS);
     let rows: Vec<(String, String, i64)> = sqlx::query_as(
         r"SELECT m.thread_id, m.from_address, m.received_at_unix
@@ -266,7 +254,7 @@ async fn recently_closed(
             format!(
                 "{display} <{addr}> — last spoken {days_ago} d ago",
                 display = display_from_address(&addr),
-                addr    = addr,
+                addr = addr,
                 days_ago = days_ago,
             )
         })
@@ -284,8 +272,11 @@ fn display_from_address(addr: &str) -> String {
 }
 
 fn clip_chars(s: &str, max: usize) -> String {
-    if s.chars().count() <= max { s.to_owned() }
-    else { s.chars().take(max).collect() }
+    if s.chars().count() <= max {
+        s.to_owned()
+    } else {
+        s.chars().take(max).collect()
+    }
 }
 
 #[cfg(test)]

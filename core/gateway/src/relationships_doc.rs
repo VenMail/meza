@@ -62,18 +62,18 @@ pub enum Tier {
 impl Tier {
     fn header(self) -> &'static str {
         match self {
-            Self::Close   => "## Close",
-            Self::Peer    => "## Peers",
+            Self::Close => "## Close",
+            Self::Peer => "## Peers",
             Self::Tracked => "## Tracked",
-            Self::Vendor  => "## Vendors",
+            Self::Vendor => "## Vendors",
         }
     }
 }
 
 #[derive(Debug, Clone)]
 struct ContactStats {
-    address: String,        // lower
-    display: String,        // best display name seen
+    address: String, // lower
+    display: String, // best display name seen
     inbound: i64,
     outbound: i64,
     last_seen_unix: i64,
@@ -154,12 +154,14 @@ pub async fn aggregate_for_atomize(
     let stats = aggregate_stats(pool, now_unix).await?;
     let mut out = Vec::with_capacity(stats.len());
     for s in &stats {
-        let Some(tier) = classify_tier(s, now_unix) else { continue };
+        let Some(tier) = classify_tier(s, now_unix) else {
+            continue;
+        };
         let label: &'static str = match tier {
-            Tier::Close   => "close",
-            Tier::Peer    => "peer",
+            Tier::Close => "close",
+            Tier::Peer => "peer",
             Tier::Tracked => "tracked",
-            Tier::Vendor  => "vendor",
+            Tier::Vendor => "vendor",
         };
         out.push(AtomizeContact {
             address: s.address.clone(),
@@ -190,11 +192,10 @@ async fn latest_cached(pool: &SqlitePool) -> Result<Option<RelationshipsDoc>, Re
 }
 
 async fn next_version(pool: &SqlitePool) -> Result<i64, RelDocError> {
-    let cur: Option<(i64,)> = sqlx::query_as(
-        "SELECT MAX(version) FROM cached_doc WHERE kind = 'relationships'",
-    )
-    .fetch_optional(pool)
-    .await?;
+    let cur: Option<(i64,)> =
+        sqlx::query_as("SELECT MAX(version) FROM cached_doc WHERE kind = 'relationships'")
+            .fetch_optional(pool)
+            .await?;
     Ok(cur.map(|(v,)| v.saturating_add(1)).unwrap_or(1))
 }
 
@@ -279,10 +280,7 @@ fn render_markdown(stats: &[ContactStats], now_unix: i64) -> String {
 
     let mut out = String::with_capacity(8_192);
     out.push_str("# Relationships\n\n");
-    out.push_str(&format!(
-        "Last rebuilt: {}\n",
-        format_iso8601_z(now_unix),
-    ));
+    out.push_str(&format!("Last rebuilt: {}\n", format_iso8601_z(now_unix),));
     let total: usize = grouped.values().map(Vec::len).sum();
     out.push_str(&format!(
         "Built from: last 180 days, {total} contacts retained.\n\n",
@@ -290,7 +288,9 @@ fn render_markdown(stats: &[ContactStats], now_unix: i64) -> String {
 
     for tier in [Tier::Close, Tier::Peer, Tier::Tracked, Tier::Vendor] {
         let key = tier_order(tier);
-        let Some(items) = grouped.get(&key) else { continue };
+        let Some(items) = grouped.get(&key) else {
+            continue;
+        };
         if items.is_empty() {
             continue;
         }
@@ -311,10 +311,10 @@ fn render_markdown(stats: &[ContactStats], now_unix: i64) -> String {
 fn format_contact_line(s: &ContactStats, tier: Tier, now_unix: i64) -> String {
     let days = (now_unix - s.last_seen_unix) / 86_400;
     let cadence = match tier {
-        Tier::Close   => "frequent contact",
-        Tier::Peer    => "regular contact",
+        Tier::Close => "frequent contact",
+        Tier::Peer => "regular contact",
         Tier::Tracked => "occasional contact",
-        Tier::Vendor  => "bulk / vendor",
+        Tier::Vendor => "bulk / vendor",
     };
     format!(
         "- {display} <{addr}> — {cadence}; {inb} in / {outb} out / {threads} threads; last seen {days}d ago",
@@ -330,10 +330,10 @@ fn format_contact_line(s: &ContactStats, tier: Tier, now_unix: i64) -> String {
 
 fn tier_order(t: Tier) -> u8 {
     match t {
-        Tier::Close   => 0,
-        Tier::Peer    => 1,
+        Tier::Close => 0,
+        Tier::Peer => 1,
         Tier::Tracked => 2,
-        Tier::Vendor  => 3,
+        Tier::Vendor => 3,
     }
 }
 
@@ -371,7 +371,11 @@ pub(crate) fn format_iso8601_z(unix: i64) -> String {
     let m = (secs % 3600) / 60;
     let s = secs % 60;
 
-    let era = if z >= 0 { z / 146_097 } else { (z - 146_096) / 146_097 };
+    let era = if z >= 0 {
+        z / 146_097
+    } else {
+        (z - 146_096) / 146_097
+    };
     let doe = (z - era * 146_097) as u64;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let mut y = yoe as i64 + era * 400;
@@ -379,7 +383,9 @@ pub(crate) fn format_iso8601_z(unix: i64) -> String {
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
-    if mo <= 2 { y += 1; }
+    if mo <= 2 {
+        y += 1;
+    }
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
@@ -431,10 +437,10 @@ mod tests {
     fn markdown_is_stable_across_runs() {
         let now = 1_700_000_000;
         let stats = vec![
-            cs("marcel@mistral.ai",  10, 5, 3,  false, now),
-            cs("leon@a16z.com",       4, 2, 30, false, now),
-            cs("ghost@x.com",         1, 0, 200,false, now),
-            cs("billing@stripe.com", 50, 0, 5,  true,  now),
+            cs("marcel@mistral.ai", 10, 5, 3, false, now),
+            cs("leon@a16z.com", 4, 2, 30, false, now),
+            cs("ghost@x.com", 1, 0, 200, false, now),
+            cs("billing@stripe.com", 50, 0, 5, true, now),
         ];
         let m1 = render_markdown(&stats, now);
         let m2 = render_markdown(&stats, now);

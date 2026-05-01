@@ -11,6 +11,7 @@
 // deliberately read-first to avoid duplicating send logic.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/providers.dart';
@@ -261,16 +262,35 @@ class _SummariseButton extends StatelessWidget {
   }
 }
 
-class _MailList extends StatelessWidget {
+class _MailList extends ConsumerStatefulWidget {
   const _MailList({required this.store, required this.range});
 
   final MailStore store;
   final DateTimeRange range;
 
   @override
+  ConsumerState<_MailList> createState() => _MailListState();
+}
+
+class _MailListState extends ConsumerState<_MailList> {
+  late Future<List<MessageEnvelope>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  void _refresh() {
+    setState(() {
+      _future = _load();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     return FutureBuilder<List<MessageEnvelope>>(
-      future: _load(),
+      future: _future,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator(strokeWidth: 2));
@@ -282,34 +302,41 @@ class _MailList extends StatelessWidget {
                 'No messages in range.\nSync your account to pull inbox locally.',
           );
         }
-        return ListView.separated(
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          itemCount: rows.length,
-          separatorBuilder: (_, __) => Divider(
-            height: 1,
-            thickness: 0.5,
-            color: MezaColors.inkSubtle.withValues(alpha: 0.12),
+        return RefreshIndicator(
+          onRefresh: () async => _refresh(),
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            itemCount: rows.length,
+            separatorBuilder: (_, __) => Divider(
+              height: 1,
+              thickness: 0.5,
+              color: MezaColors.inkSubtle.withValues(alpha: 0.12),
+            ),
+            itemBuilder: (context, i) => _MailRow(
+              msg: rows[i],
+              onChanged: _refresh,
+            ),
           ),
-          itemBuilder: (context, i) => _MailRow(msg: rows[i]),
         );
       },
     );
   }
 
   Future<List<MessageEnvelope>> _load() async {
-    final accounts = await store.listAccounts();
+    final accounts = await widget.store.listAccounts();
     if (accounts.isEmpty) return const [];
-    final fromMs = range.start.millisecondsSinceEpoch;
-    final toMs = range.end.add(const Duration(days: 1)).millisecondsSinceEpoch;
+    final fromMs = widget.range.start.millisecondsSinceEpoch;
+    final toMs = widget.range.end.add(const Duration(days: 1)).millisecondsSinceEpoch;
     // Page through each account in chunks of 500 so a wide date window
     // can still surface every message — the classic view used to cap
     // at 200 + in-memory filter, which silently dropped the tail.
     const pageSize = 500;
+    const maxTotalMessages = 1000; // Hard cap to prevent OOM for heavy users
     final all = <MessageEnvelope>[];
     for (final a in accounts) {
       var offset = 0;
       while (true) {
-        final page = await store.listInboxByAccountInRange(
+        final page = await widget.store.listInboxByAccountInRange(
           a.id,
           fromMs: fromMs,
           toMs: toMs,
@@ -317,75 +344,180 @@ class _MailList extends StatelessWidget {
           offset: offset,
         );
         all.addAll(page);
+        // Hard stop: prevent unbounded memory growth for heavy users
+        if (all.length >= maxTotalMessages) {
+          all.length = maxTotalMessages; // Truncate to cap
+          break;
+        }
         if (page.length < pageSize) break;
         offset += pageSize;
         // Safety stop — a single date window with >5k mails is
         // essentially "you should be using the briefing", not a list.
         if (offset >= 5000) break;
       }
+      if (all.length >= maxTotalMessages) break;
     }
     all.sort((a, b) => b.sentAtMs.compareTo(a.sentAtMs));
     return all;
   }
 }
 
-class _MailRow extends StatelessWidget {
-  const _MailRow({required this.msg});
+class _MailRow extends ConsumerWidget {
+  const _MailRow({required this.msg, this.onChanged});
 
   final MessageEnvelope msg;
+  final VoidCallback? onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            margin: const EdgeInsets.only(top: 8, right: 10),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: msg.unread ? MezaColors.accentEmber : Colors.transparent,
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Dismissible(
+      key: ValueKey('mail_${msg.id}'),
+      direction: DismissDirection.horizontal,
+      background: Container(
+        color: MezaColors.accentEmber.withValues(alpha: 0.15),
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.only(left: 20),
+        child: Row(
+          children: [
+            Icon(
+              msg.unread ? Icons.mark_email_read : Icons.mark_email_unread,
+              color: MezaColors.accentEmber,
             ),
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  msg.fromAddress,
-                  style: MezaTypography.labelSmall.copyWith(
-                    color: MezaColors.inkMuted,
-                  ),
+            const SizedBox(width: 8),
+            Text(
+              msg.unread ? 'Mark read' : 'Mark unread',
+              style: MezaTypography.labelMedium.copyWith(
+                color: MezaColors.accentEmber,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+      secondaryBackground: Container(
+        color: MezaColors.accentEmber.withValues(alpha: 0.15),
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            Text(
+              'Archive',
+              style: MezaTypography.labelMedium.copyWith(
+                color: MezaColors.accentEmber,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(Icons.archive_outlined, color: MezaColors.accentEmber),
+          ],
+        ),
+      ),
+      confirmDismiss: (direction) async {
+        final storeAsync = ref.read(mailStoreProvider);
+        final store = storeAsync.asData?.value;
+        if (store == null) return false;
+
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        final messenger = ScaffoldMessenger.of(context);
+
+        try {
+          if (direction == DismissDirection.startToEnd) {
+            // Mark read/unread
+            await store.markRead(
+              messageId: msg.id,
+              read: msg.unread,
+              nowMs: nowMs,
+            );
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text(msg.unread ? 'Marked as read' : 'Marked as unread'),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+          } else {
+            // Archive
+            await store.archive(
+              messageId: msg.id,
+              nowMs: nowMs,
+            );
+            messenger.showSnackBar(
+              SnackBar(
+                content: const Text('Archived'),
+                duration: const Duration(seconds: 2),
+                action: SnackBarAction(
+                  label: 'Undo',
+                  onPressed: () async {
+                    await store.undoArchive(messageId: msg.id);
+                    onChanged?.call();
+                  },
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  msg.subject.isEmpty ? '(no subject)' : msg.subject,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: MezaTypography.bodyLarge.copyWith(
-                    color: MezaColors.inkPrimary,
-                    fontWeight: msg.unread ? FontWeight.w600 : FontWeight.w500,
-                  ),
-                ),
-                if (msg.bodyPreview.isNotEmpty) ...[
-                  const SizedBox(height: 2),
+              ),
+            );
+          }
+          onChanged?.call();
+          return true;
+        } catch (e) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text('Failed: $e'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+          return false;
+        }
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              margin: const EdgeInsets.only(top: 8, right: 10),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: msg.unread ? MezaColors.accentEmber : Colors.transparent,
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    msg.bodyPreview,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: MezaTypography.bodyLarge.copyWith(
+                    msg.fromAddress,
+                    style: MezaTypography.labelSmall.copyWith(
                       color: MezaColors.inkMuted,
-                      height: 1.35,
                     ),
                   ),
+                  const SizedBox(height: 2),
+                  Text(
+                    msg.subject.isEmpty ? '(no subject)' : msg.subject,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: MezaTypography.bodyLarge.copyWith(
+                      color: MezaColors.inkPrimary,
+                      fontWeight: msg.unread ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                  if (msg.bodyPreview.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      msg.bodyPreview,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: MezaTypography.bodyLarge.copyWith(
+                        color: MezaColors.inkMuted,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

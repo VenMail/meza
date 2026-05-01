@@ -94,9 +94,7 @@ impl OauthGoogleState {
     }
 
     fn credentials(&self) -> Result<&GoogleCredentials, OauthError> {
-        self.credentials
-            .as_ref()
-            .ok_or(OauthError::NotConfigured)
+        self.credentials.as_ref().ok_or(OauthError::NotConfigured)
     }
 }
 
@@ -270,10 +268,7 @@ pub async fn handle_exchange(
     }
 
     let creds = state.credentials()?;
-    let redirect_uri = req
-        .redirect_uri
-        .as_deref()
-        .unwrap_or(&creds.redirect_uri);
+    let redirect_uri = req.redirect_uri.as_deref().unwrap_or(&creds.redirect_uri);
 
     let params = [
         ("client_id", creds.client_id.as_str()),
@@ -294,9 +289,7 @@ pub async fn handle_exchange(
     let status = resp.status();
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
-        return Err(OauthError::Upstream(format!(
-            "status {status}: {body}"
-        )));
+        return Err(OauthError::Upstream(format!("status {status}: {body}")));
     }
 
     let tokens: GoogleTokenResponse = resp.json().await?;
@@ -368,9 +361,7 @@ pub async fn handle_refresh(
     let status = resp.status();
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
-        return Err(OauthError::Upstream(format!(
-            "status {status}: {body}"
-        )));
+        return Err(OauthError::Upstream(format!("status {status}: {body}")));
     }
 
     let tokens: GoogleTokenResponse = resp.json().await?;
@@ -462,8 +453,7 @@ pub async fn handle_callback(
         Ok(u) => u,
         Err(e) => {
             tracing::error!("oauth callback: failed to parse deep link base: {e}");
-            return (StatusCode::INTERNAL_SERVER_ERROR, "deep link init failed")
-                .into_response();
+            return (StatusCode::INTERNAL_SERVER_ERROR, "deep link init failed").into_response();
         }
     };
 
@@ -498,10 +488,8 @@ pub async fn handle_callback(
     // string literals so any `<`, `>`, `"`, `\\`, control chars, or
     // `</script>` sequences are escaped uniformly. The `key` is a
     // hard-coded server-side string so it does not need escaping.
-    let val_js = serde_json::to_string(val.as_str())
-        .unwrap_or_else(|_| "\"\"".to_owned());
-    let deep_js = serde_json::to_string(&deep.to_string())
-        .unwrap_or_else(|_| "\"\"".to_owned());
+    let val_js = serde_json::to_string(val.as_str()).unwrap_or_else(|_| "\"\"".to_owned());
+    let deep_js = serde_json::to_string(&deep.to_string()).unwrap_or_else(|_| "\"\"".to_owned());
 
     let html = format!(
         r#"<!DOCTYPE html>

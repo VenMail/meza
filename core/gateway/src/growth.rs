@@ -13,14 +13,14 @@
 //! to `mezaam-growth`. The 24-hour recommendation cache lives at the Postgres
 //! layer (not in this process).
 
-use axum::{extract::State, Json};
 use async_trait::async_trait;
+use axum::{extract::State, Json};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use mezaam_growth::{
     engine::{self, EngineError, GrowthLlm},
-    persona::{self, WikipediaClient, PersonaError},
+    persona::{self, PersonaError, WikipediaClient},
     types::{CareerEvent, GrowthRecommendation, PersonaProfile, PersonaTier, SocialPresence},
 };
 use mezaam_proto::UserId;
@@ -69,7 +69,9 @@ pub async fn handle_recommend(
     .await
     .map_err(GrowthError::Engine)?;
 
-    Ok(Json(RecommendResponse { recommendation: rec }))
+    Ok(Json(RecommendResponse {
+        recommendation: rec,
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -93,9 +95,13 @@ pub async fn handle_persona(
     Json(req): Json<PersonaRequest>,
 ) -> Result<Json<PersonaResponse>, GrowthError> {
     let now_unix = unix_now();
-    let profile =
-        persona::classify(req.user_id, &req.display_name, state.wikipedia.as_ref(), now_unix)
-            .await;
+    let profile = persona::classify(
+        req.user_id,
+        &req.display_name,
+        state.wikipedia.as_ref(),
+        now_unix,
+    )
+    .await;
     Ok(Json(PersonaResponse { profile }))
 }
 

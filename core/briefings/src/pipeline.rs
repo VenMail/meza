@@ -180,7 +180,10 @@ async fn run_internal(
         }
     }
 
-    tracing::info!(count = envelopes.len(), "briefing/phase0: envelopes collected");
+    tracing::info!(
+        count = envelopes.len(),
+        "briefing/phase0: envelopes collected"
+    );
 
     // ── Pass 1: semantic triage ───────────────────────────────────────────────
     let triage = run_pass1(personality_md, &envelopes, llm).await?;
@@ -190,20 +193,21 @@ async fn run_internal(
         "briefing/pass1: triage complete"
     );
 
-    // Select top-15 per category
-    let personal_batch = top_by_category(&triage.ranked, "personal", 15);
-    let career_batch   = top_by_category(&triage.ranked, "career",   15);
-    let news_batch     = top_by_category(&triage.ranked, "news_interests", 15);
+    // Select the last/highest-signal 50 per category for briefing synthesis.
+    let personal_batch = top_by_category(&triage.ranked, "personal", 50);
+    let career_batch = top_by_category(&triage.ranked, "career", 50);
+    let news_batch = top_by_category(&triage.ranked, "news_interests", 50);
 
-    // IDs needing full body (deduplicated, max 45)
+    // IDs needing full body (deduplicated, max 150)
     let needs_full_ids: Vec<String> = {
         let mut seen = HashSet::new();
-        personal_batch.iter()
+        personal_batch
+            .iter()
             .chain(career_batch.iter())
             .chain(news_batch.iter())
             .filter(|r| r.needs_full_body)
             .filter(|r| seen.insert(r.id.clone()))
-            .take(45)
+            .take(150)
             .map(|r| r.id.clone())
             .collect()
     };
@@ -211,7 +215,9 @@ async fn run_internal(
     // Key URLs from Pass 1 (deduplicated, max 15)
     let key_urls: Vec<String> = {
         let mut seen = HashSet::new();
-        triage.ranked.iter()
+        triage
+            .ranked
+            .iter()
             .flat_map(|r| r.key_urls.iter().cloned())
             .filter(|u| seen.insert(u.clone()))
             .take(15)
@@ -252,7 +258,10 @@ async fn run_internal(
         if !long_docs.is_empty() {
             let summaries = run_pass2_docs(llm, &long_docs).await.unwrap_or_else(|e| {
                 tracing::warn!("pass2 docs failed: {e}");
-                long_docs.iter().map(|(n, t)| format!("[{n}]\n{t}")).collect()
+                long_docs
+                    .iter()
+                    .map(|(n, t)| format!("[{n}]\n{t}"))
+                    .collect()
             });
             parts.extend(summaries);
         }
@@ -328,8 +337,8 @@ async fn run_internal(
     // is real) even if a superset of what the paragraph references —
     // which is what dive-in lookups and the dedup ledger need.
     let mut cited_by_cat: HashMap<BriefingCategory, Vec<String>> = HashMap::new();
-    cited_by_cat.insert(BriefingCategory::Personal,      personal_out.cited_ids.clone());
-    cited_by_cat.insert(BriefingCategory::Career,        career_out.cited_ids.clone());
+    cited_by_cat.insert(BriefingCategory::Personal, personal_out.cited_ids.clone());
+    cited_by_cat.insert(BriefingCategory::Career, career_out.cited_ids.clone());
     cited_by_cat.insert(BriefingCategory::NewsInterests, news_out.cited_ids.clone());
 
     tracing::info!("briefing/passes4-6: synthesis complete");
@@ -357,7 +366,7 @@ async fn run_internal(
         None => AtomizeContext {
             relationships: Default::default(),
             open_thread_ids: Default::default(),
-            cap_per_bucket: 20,
+            cap_per_bucket: 50,
             force_day_bucket: options
                 .previous_briefing_unix
                 .map(|p| now_unix - p > 24 * 60 * 60)
@@ -369,7 +378,13 @@ async fn run_internal(
         HashMap::new();
     atoms_by_cat.insert(
         BriefingCategory::Personal,
-        atomize_category(&triage.ranked, &envelopes, &atomize_ctx, "personal", now_unix),
+        atomize_category(
+            &triage.ranked,
+            &envelopes,
+            &atomize_ctx,
+            "personal",
+            now_unix,
+        ),
     );
     atoms_by_cat.insert(
         BriefingCategory::Career,
@@ -377,7 +392,13 @@ async fn run_internal(
     );
     atoms_by_cat.insert(
         BriefingCategory::NewsInterests,
-        atomize_category(&triage.ranked, &envelopes, &atomize_ctx, "news_interests", now_unix),
+        atomize_category(
+            &triage.ranked,
+            &envelopes,
+            &atomize_ctx,
+            "news_interests",
+            now_unix,
+        ),
     );
 
     // ── Pass 7: prose polish (with graceful fallback) ─────────────────────────
@@ -391,7 +412,9 @@ async fn run_internal(
         &cited_by_cat,
         &atoms_by_cat,
         llm,
-    ).await {
+    )
+    .await
+    {
         Ok(s) => s,
         Err(e) => {
             tracing::warn!(error=%e, "pass7 failed — using deterministic fallback cards");
@@ -472,7 +495,11 @@ async fn phase0_collect(
 
     let ids: Vec<String> = list["messages"]
         .as_array()
-        .map(|a| a.iter().filter_map(|m| m["id"].as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|m| m["id"].as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
 
     if ids.is_empty() {
@@ -490,7 +517,7 @@ async fn phase0_collect(
             ))
             .bearer_auth(&t)
             .query(&[
-                ("format",          "metadata"),
+                ("format", "metadata"),
                 ("metadataHeaders", "From"),
                 ("metadataHeaders", "Subject"),
                 ("metadataHeaders", "Date"),
@@ -533,30 +560,30 @@ async fn phase0_collect(
 }
 
 fn adapt_envelope(msg: &Value) -> Option<EmailEnvelope> {
-    let id        = msg["id"].as_str()?.to_owned();
+    let id = msg["id"].as_str()?.to_owned();
     let thread_id = msg["threadId"].as_str().unwrap_or("").to_owned();
-    let snippet   = msg["snippet"].as_str().unwrap_or("").to_owned();
+    let snippet = msg["snippet"].as_str().unwrap_or("").to_owned();
     let size_bytes = msg["sizeEstimate"].as_u64().unwrap_or(0);
-    let headers   = msg["payload"]["headers"].as_array()?;
+    let headers = msg["payload"]["headers"].as_array()?;
 
-    let mut from              = String::new();
-    let mut subject           = String::new();
+    let mut from = String::new();
+    let mut subject = String::new();
     let mut list_unsub: Option<String> = None;
-    let mut precedence_bulk   = false;
+    let mut precedence_bulk = false;
     let mut in_reply_to: Option<String> = None;
 
     for h in headers {
         match h["name"].as_str().unwrap_or("").to_lowercase().as_str() {
-            "from"             => from    = h["value"].as_str().unwrap_or("").to_owned(),
-            "subject"          => subject = h["value"].as_str().unwrap_or("").to_owned(),
+            "from" => from = h["value"].as_str().unwrap_or("").to_owned(),
+            "subject" => subject = h["value"].as_str().unwrap_or("").to_owned(),
             "list-unsubscribe" => list_unsub = Some(h["value"].as_str().unwrap_or("").to_owned()),
-            "precedence"       => {
+            "precedence" => {
                 let v = h["value"].as_str().unwrap_or("").to_lowercase();
                 if matches!(v.as_str(), "bulk" | "list" | "junk") {
                     precedence_bulk = true;
                 }
             }
-            "in-reply-to"      => in_reply_to = Some(h["value"].as_str().unwrap_or("").to_owned()),
+            "in-reply-to" => in_reply_to = Some(h["value"].as_str().unwrap_or("").to_owned()),
             _ => {}
         }
     }
@@ -567,7 +594,7 @@ fn adapt_envelope(msg: &Value) -> Option<EmailEnvelope> {
 
     let from_address = extract_address(&from);
     let from_display = extract_display(&from);
-    let from_domain  = from_address
+    let from_domain = from_address
         .split('@')
         .nth(1)
         .unwrap_or("")
@@ -576,12 +603,12 @@ fn adapt_envelope(msg: &Value) -> Option<EmailEnvelope> {
 
     let signals = EnvelopeSignals {
         headers: HeaderFacts {
-            subject:           subject.clone(),
-            from_address:      from.clone(),
-            list_unsubscribe:  list_unsub,
+            subject: subject.clone(),
+            from_address: from.clone(),
+            list_unsubscribe: list_unsub,
             precedence_bulk,
-            in_reply_to:       in_reply_to.clone(),
-            dmarc_pass:        true,
+            in_reply_to: in_reply_to.clone(),
+            dmarc_pass: true,
         },
         relationship: None,
         from_domain,
@@ -704,32 +731,19 @@ async fn phase2b_attachments(
         }
     });
 
-    join_all(futs)
-        .await
-        .into_iter()
-        .flatten()
-        .collect()
+    join_all(futs).await.into_iter().flatten().collect()
 }
 
 // ── Phase 2c: link fetch ──────────────────────────────────────────────────────
 
-async fn phase2c_links(
-    client: &reqwest::Client,
-    urls: &[String],
-) -> Vec<(String, String)> {
+async fn phase2c_links(client: &reqwest::Client, urls: &[String]) -> Vec<(String, String)> {
     let futs = urls.iter().map(|url| {
         let c = client.clone();
         let u = url.clone();
-        async move {
-            link_fetch::fetch(&c, &u).await.map(|text| (u, text))
-        }
+        async move { link_fetch::fetch(&c, &u).await.map(|text| (u, text)) }
     });
 
-    join_all(futs)
-        .await
-        .into_iter()
-        .flatten()
-        .collect()
+    join_all(futs).await.into_iter().flatten().collect()
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -756,7 +770,11 @@ fn flat_join(pairs: &[(String, String)]) -> String {
 fn extract_display(from: &str) -> String {
     if let Some(bracket) = from.find('<') {
         let d = from[..bracket].trim().trim_matches('"').to_owned();
-        if d.is_empty() { from.to_owned() } else { d }
+        if d.is_empty() {
+            from.to_owned()
+        } else {
+            d
+        }
     } else {
         from.to_owned()
     }
@@ -828,6 +846,7 @@ fn fallback_briefing_set(
                 ],
                 mood: 3,
                 day_buckets: Vec::new(),
+                recommended_action: None,
             },
             BriefingCard {
                 id: "briefing-career".into(),
@@ -843,6 +862,7 @@ fn fallback_briefing_set(
                 ],
                 mood: 3,
                 day_buckets: Vec::new(),
+                recommended_action: None,
             },
             BriefingCard {
                 id: "briefing-news-interests".into(),
@@ -857,6 +877,7 @@ fn fallback_briefing_set(
                     "Any industry signal worth a note?".into(),
                 ],
                 mood: 3,
+                recommended_action: None,
                 day_buckets: Vec::new(),
             },
         ],

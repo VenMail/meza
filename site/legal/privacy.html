@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy — Mezaam</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <style>
+    .doc { max-width: 780px; margin: 0 auto; padding: 3rem clamp(1.25rem, 4vw, 3rem); }
+    .doc h1 { font-size: 2rem; }
+    .doc h2 { font-size: 1.3rem; margin-top: 2.2rem; }
+    .doc p, .doc li { font-size: 0.98rem; color: var(--ink-primary); opacity: 0.88; }
+    .doc ul { padding-left: 1.2rem; }
+    .doc .stamp { color: var(--ink-muted); font-size: 0.82rem; letter-spacing: 0.08em; text-transform: uppercase; }
+  </style>
+</head>
+<body>
+
+<header class="nav">
+  <a href="/" class="brand">
+    <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#FF7B6B"/><stop offset="55%" stop-color="#FF8A3D"/>
+        <stop offset="100%" stop-color="#FFC94D"/>
+      </linearGradient></defs>
+      <path d="M20 3 C 28 3, 36 10, 36 19 C 37 28, 30 37, 20 37 C 11 37, 3 30, 3 21 C 3 11, 11 3, 20 3 Z" fill="url(#g)"/>
+      <ellipse cx="15" cy="19" rx="1.6" ry="2.6" fill="#1B1613" opacity="0.88"/>
+      <ellipse cx="25" cy="19" rx="1.6" ry="2.6" fill="#1B1613" opacity="0.88"/>
+    </svg>
+    <span>Mezaam</span>
+  </a>
+  <nav class="nav-links"><a href="/">Home</a><a href="/legal/terms.html">Terms</a></nav>
+</header>
+
+<main>
+<article class="doc">
+  <p class="stamp">Effective 2026-04-20 · short version</p>
+  <h1>Privacy note</h1>
+  <p>
+    Mezaam is a mail companion. It reads your mailbox, distills what
+    matters, and speaks it back to you. This page explains what we do
+    with what we read.
+  </p>
+
+  <h2>Where your data lives</h2>
+  <ul>
+    <li>
+      <strong>On your device</strong> — message envelopes, full-text
+      search index, attachment cache (up to 20 MB), relationship
+      graph, and triage verdicts. All in an encrypted SQLite database
+      managed by the app.
+    </li>
+    <li>
+      <strong>On our servers</strong> — temporarily, while processing.
+      The Mezaam gateway runs triage, digest composition, and (when
+      enabled) LLM summarisation. We keep OAuth refresh tokens only
+      for the duration of a request; we do not persist them.
+    </li>
+    <li>
+      <strong>Never on anyone else's servers</strong> — the companion
+      does not call third-party advertising or analytics services
+      from your device. No Facebook SDK, no AppsFlyer, no Mixpanel.
+    </li>
+  </ul>
+
+  <h2>Your OAuth tokens</h2>
+  <p>
+    Gmail and Outlook connections use the Authorization Code + PKCE
+    flow. Your <code>access_token</code> and <code>refresh_token</code>
+    live on your device. The matching <code>client_secret</code> lives
+    on our server and is required by Google to refresh tokens — we
+    act as a proxy for that one call, never a custodian.
+  </p>
+
+  <h2>What we share with the LLM</h2>
+  <p>
+    When the gateway sends a message to a language model for
+    summarisation or reply drafting, we redact personally identifying
+    details (phone numbers, account numbers, addresses, secondary
+    email addresses) on-device first. The LLM sees a cleaned subject,
+    sender display name, and a body truncated to 2,000 characters.
+  </p>
+
+  <h2>Export and delete</h2>
+  <p>
+    <code>/v1/compliance/export</code> returns everything Mezaam
+    stores about you in a single JSON. <code>/v1/compliance/delete</code>
+    wipes it. Both are first-class endpoints, not a settings
+    dark-pattern.
+  </p>
+
+  <h2>Contact</h2>
+  <p>
+    Questions or a deletion request: <a href="mailto:hello@brainpad.me">hello@brainpad.me</a>.
+  </p>
+</article>
+</main>
+
+</body>
+</html>

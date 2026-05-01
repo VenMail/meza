@@ -22,6 +22,8 @@ import '../design/tokens.dart';
 /// * **Painter fallback** — layered radial gradients in a [CustomPainter].
 ///   Used on low-GPU-tier Androids (see [canUseShaderOrb]) and whenever
 ///   the shader fails to load.
+///
+/// @deprecated Use [MezaCharacter] instead. This widget will be removed in a future release.
 class AvatarField extends StatefulWidget {
   final VoicePalette palette;
   final AvatarState state;

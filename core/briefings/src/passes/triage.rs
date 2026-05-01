@@ -93,8 +93,12 @@ fn build_prompt(personality: &str, envelopes: &[EmailEnvelope]) -> String {
         let days_ago = days_ago_str(e.date_unix);
         let flags = {
             let mut f = Vec::new();
-            if e.is_reply { f.push("reply"); }
-            if e.is_news_or_bulk { f.push("bulk/news"); }
+            if e.is_reply {
+                f.push("reply");
+            }
+            if e.is_news_or_bulk {
+                f.push("bulk/news");
+            }
             f.join(",")
         };
         let flag_str = if flags.is_empty() {
@@ -107,8 +111,7 @@ fn build_prompt(personality: &str, envelopes: &[EmailEnvelope]) -> String {
         // synthesis passes scrub too, but Pass 1 sees raw snippets and
         // is the first point of leakage).
         let (subject_clean, _) = crate::redact::scrub(&e.subject);
-        let snippet_compact: String =
-            e.snippet.replace('\n', " ").chars().take(250).collect();
+        let snippet_compact: String = e.snippet.replace('\n', " ").chars().take(250).collect();
         let (snippet_clean, _) = crate::redact::scrub(&snippet_compact);
 
         out.push_str(&format!(
@@ -133,9 +136,13 @@ fn days_ago_str(unix: i64) -> String {
         .unwrap_or_default()
         .as_secs() as i64;
     let diff = now - unix;
-    if diff < 86400 { "today".into() }
-    else if diff < 172_800 { "yesterday".into() }
-    else { format!("{} days ago", diff / 86400) }
+    if diff < 86400 {
+        "today".into()
+    } else if diff < 172_800 {
+        "yesterday".into()
+    } else {
+        format!("{} days ago", diff / 86400)
+    }
 }
 
 // ── Output parsing ────────────────────────────────────────────────────────────
@@ -146,9 +153,8 @@ fn parse_output(raw: &str) -> Result<TriageOutput, BriefingsError> {
     let val: serde_json::Value = match serde_json::from_str(trimmed) {
         Ok(v) => v,
         Err(_) => {
-            let block = extract_json_object(trimmed).ok_or_else(|| {
-                BriefingsError::Parse("pass1: no JSON found".into())
-            })?;
+            let block = extract_json_object(trimmed)
+                .ok_or_else(|| BriefingsError::Parse("pass1: no JSON found".into()))?;
             serde_json::from_str(block)
                 .map_err(|e| BriefingsError::Parse(format!("pass1 parse: {e}")))?
         }
@@ -172,7 +178,10 @@ fn parse_output(raw: &str) -> Result<TriageOutput, BriefingsError> {
         })
         .unwrap_or_default();
 
-    Ok(TriageOutput { ranked, relationship_map })
+    Ok(TriageOutput {
+        ranked,
+        relationship_map,
+    })
 }
 
 fn strip_fences(s: &str) -> &str {
@@ -194,9 +203,13 @@ fn extract_json_object(s: &str) -> Option<&str> {
     let mut escape = false;
     for (i, &b) in bytes.iter().enumerate().skip(start) {
         if in_string {
-            if escape { escape = false; }
-            else if b == b'\\' { escape = true; }
-            else if b == b'"' { in_string = false; }
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
             continue;
         }
         match b {
@@ -204,7 +217,9 @@ fn extract_json_object(s: &str) -> Option<&str> {
             b'{' => depth += 1,
             b'}' => {
                 depth -= 1;
-                if depth == 0 { return Some(&s[start..=i]); }
+                if depth == 0 {
+                    return Some(&s[start..=i]);
+                }
             }
             _ => {}
         }

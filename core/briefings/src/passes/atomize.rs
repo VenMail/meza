@@ -35,10 +35,10 @@ pub enum RelationshipTier {
 impl RelationshipTier {
     fn boost(self) -> i32 {
         match self {
-            Self::Close   => 2,
-            Self::Peer    => 1,
+            Self::Close => 2,
+            Self::Peer => 1,
             Self::Tracked => 0,
-            Self::Vendor  => -1,
+            Self::Vendor => -1,
         }
     }
 
@@ -47,10 +47,10 @@ impl RelationshipTier {
     /// stale doc never crashes the pipeline.
     pub fn from_label(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
-            "close"  => Self::Close,
-            "peer"   => Self::Peer,
+            "close" => Self::Close,
+            "peer" => Self::Peer,
             "vendor" => Self::Vendor,
-            _        => Self::Tracked,
+            _ => Self::Tracked,
         }
     }
 }
@@ -134,11 +134,13 @@ pub fn atomize_category(
     });
 
     // Day-bucket assignment.
-    let single_bucket = !ctx.force_day_bucket
-        && (scored.len() as u32) <= ctx.cap_per_bucket;
+    let single_bucket = !ctx.force_day_bucket && (scored.len() as u32) <= ctx.cap_per_bucket;
 
     if single_bucket {
-        let first_date = scored.first().map(|s| s.envelope.date_unix).unwrap_or(now_unix);
+        let first_date = scored
+            .first()
+            .map(|s| s.envelope.date_unix)
+            .unwrap_or(now_unix);
         let bounds = day_bounds_for(first_date, ctx.tz_offset_secs, now_unix);
         let bucket = build_bucket(scored, &bounds, ctx.cap_per_bucket);
         return vec![bucket];
@@ -176,11 +178,7 @@ struct Scored<'a> {
     open_thread: bool,
 }
 
-fn score_one<'a>(
-    r: &'a RankedEmail,
-    env: &'a EmailEnvelope,
-    ctx: &AtomizeContext,
-) -> Scored<'a> {
+fn score_one<'a>(r: &'a RankedEmail, env: &'a EmailEnvelope, ctx: &AtomizeContext) -> Scored<'a> {
     let addr = env.from_address.trim().to_ascii_lowercase();
     let rel = ctx.relationships.get(&addr).cloned();
 
@@ -229,10 +227,7 @@ fn build_bucket(items: Vec<Scored<'_>>, bounds: &DayBounds, cap: u32) -> DayBuck
     const NAMED_CAP: usize = 4;
     for s in shown.drain(..) {
         let known = s.rel.is_some();
-        let promote = known
-            && (s.ranked.action_needed
-                || s.open_thread
-                || s.adjusted_score >= 7);
+        let promote = known && (s.ranked.action_needed || s.open_thread || s.adjusted_score >= 7);
         if promote && named.len() < NAMED_CAP {
             named.push(NamedAtom {
                 contact: s
@@ -298,7 +293,10 @@ fn build_bucket(items: Vec<Scored<'_>>, bounds: &DayBounds, cap: u32) -> DayBuck
         let mail_ids: Vec<String> = items.iter().map(|s| s.envelope.id.clone()).collect();
         let geo = match (key.country.clone(), key.city.clone()) {
             (None, None) => None,
-            (c, ci) => Some(GeoTag { country: c, city: ci }),
+            (c, ci) => Some(GeoTag {
+                country: c,
+                city: ci,
+            }),
         };
         grouped.push(GroupedAtom {
             label,
@@ -315,8 +313,7 @@ fn build_bucket(items: Vec<Scored<'_>>, bounds: &DayBounds, cap: u32) -> DayBuck
     top_senders.truncate(3);
 
     // Source mail ids in importance order (named first, then grouped).
-    let mut source_mail_ids: Vec<String> =
-        named.iter().map(|n| n.mail_id.clone()).collect();
+    let mut source_mail_ids: Vec<String> = named.iter().map(|n| n.mail_id.clone()).collect();
     for g in &grouped {
         source_mail_ids.extend(g.mail_ids.iter().cloned());
     }
@@ -369,7 +366,11 @@ fn day_bounds_for(date_unix: i64, tz_offset_secs: i64, now_unix: i64) -> DayBoun
         _ => absolute_date_label(day_index),
     };
 
-    DayBounds { start: start_utc, end: end_utc, label }
+    DayBounds {
+        start: start_utc,
+        end: end_utc,
+        label,
+    }
 }
 
 fn weekday_label(day_index: i64) -> String {
@@ -384,7 +385,11 @@ fn absolute_date_label(day_index: i64) -> String {
     // days back to (year, month, day) using a port of howard hinnant's
     // civil-from-days algorithm.
     let z = day_index + 719_468;
-    let era = if z >= 0 { z / 146_097 } else { (z - 146_096) / 146_097 };
+    let era = if z >= 0 {
+        z / 146_097
+    } else {
+        (z - 146_096) / 146_097
+    };
     let doe = (z - era * 146_097) as u64;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let y = yoe as i64 + era * 400;
@@ -393,7 +398,9 @@ fn absolute_date_label(day_index: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let _y = y + i64::from(m <= 2);
-    const MON: [&str; 12] = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+    const MON: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     format!("{} {}", MON[(m as usize) - 1], d)
 }
 
@@ -439,9 +446,15 @@ fn display_first_name(display: &str) -> String {
 }
 
 fn choose_reason(s: &Scored<'_>) -> ReasonTier {
-    if s.open_thread { return ReasonTier::ActiveThread; }
-    if s.ranked.action_needed { return ReasonTier::OpenAsk; }
-    if s.adjusted_score >= 8 { return ReasonTier::Action; }
+    if s.open_thread {
+        return ReasonTier::ActiveThread;
+    }
+    if s.ranked.action_needed {
+        return ReasonTier::OpenAsk;
+    }
+    if s.adjusted_score >= 8 {
+        return ReasonTier::Action;
+    }
     ReasonTier::CheckIn
 }
 
@@ -455,9 +468,9 @@ struct GroupedKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum IntentLabel {
     Newsletter,
-    Pitch,       // "intro from", "pitch deck", "investment thesis", "pitching"
-    Intro,       // "[Intro]", "intro to", "warm intro"
-    Receipt,     // "receipt", "invoice", "your order"
+    Pitch,   // "intro from", "pitch deck", "investment thesis", "pitching"
+    Intro,   // "[Intro]", "intro to", "warm intro"
+    Receipt, // "receipt", "invoice", "your order"
     Generic,
 }
 
@@ -465,10 +478,10 @@ impl IntentLabel {
     fn as_word(self) -> &'static str {
         match self {
             Self::Newsletter => "newsletters",
-            Self::Pitch      => "new founders",
-            Self::Intro      => "new intros",
-            Self::Receipt    => "receipts",
-            Self::Generic    => "new contacts",
+            Self::Pitch => "new founders",
+            Self::Intro => "new intros",
+            Self::Receipt => "receipts",
+            Self::Generic => "new contacts",
         }
     }
 }
@@ -494,10 +507,7 @@ fn classify_intent(subject: &str, is_bulk: bool) -> IntentLabel {
     {
         return IntentLabel::Pitch;
     }
-    if lower.contains("receipt")
-        || lower.contains("invoice")
-        || lower.contains("your order")
-    {
+    if lower.contains("receipt") || lower.contains("invoice") || lower.contains("your order") {
         return IntentLabel::Receipt;
     }
     IntentLabel::Generic
@@ -506,9 +516,9 @@ fn classify_intent(subject: &str, is_bulk: bool) -> IntentLabel {
 fn format_unknown_label(key: &GroupedKey, _count: u32) -> String {
     let head = key.intent.as_word();
     match (key.city.as_deref(), key.country.as_deref()) {
-        (Some(c), _)        => format!("{head}, {c}"),
-        (None,    Some(co)) => format!("{head}, {co}"),
-        (None,    None)     => head.to_string(),
+        (Some(c), _) => format!("{head}, {c}"),
+        (None, Some(co)) => format!("{head}, {co}"),
+        (None, None) => head.to_string(),
     }
 }
 
@@ -523,12 +533,16 @@ fn render_fallback_summary(named: &[NamedAtom], grouped: &[GroupedAtom]) -> Stri
             out.push(' ');
         }
         let frag = format!("{} {}.", n.contact, n.atom);
-        if out.len() + frag.len() > 150 { break; }
+        if out.len() + frag.len() > 150 {
+            break;
+        }
         out.push_str(&frag);
     }
     for g in grouped {
         let frag = format!(" {} {}.", g.count, g.label);
-        if out.len() + frag.len() > 150 { break; }
+        if out.len() + frag.len() > 150 {
+            break;
+        }
         out.push_str(&frag);
     }
     out.trim().to_string()
@@ -572,22 +586,58 @@ mod tests {
     #[test]
     fn names_known_contacts_with_action() {
         let envs = vec![
-            env("m1", "marcel@mistral.ai",     "Marcel Renoir", "Re: Founder fellowship — I'm ready to commit", 100),
-            env("m2", "leon@a16z.com",         "Leon Ng",       "Re: Series A pacing — appreciate this", 100),
-            env("m3", "george@comma.ai",       "George Hotz",   "Coffee Thursday or Friday?", 100),
-            env("m4", "susan@rippling.com",    "Susan Albright","Following up — $150K bridge ask", 100),
+            env(
+                "m1",
+                "marcel@mistral.ai",
+                "Marcel Renoir",
+                "Re: Founder fellowship — I'm ready to commit",
+                100,
+            ),
+            env(
+                "m2",
+                "leon@a16z.com",
+                "Leon Ng",
+                "Re: Series A pacing — appreciate this",
+                100,
+            ),
+            env(
+                "m3",
+                "george@comma.ai",
+                "George Hotz",
+                "Coffee Thursday or Friday?",
+                100,
+            ),
+            env(
+                "m4",
+                "susan@rippling.com",
+                "Susan Albright",
+                "Following up — $150K bridge ask",
+                100,
+            ),
         ];
         let r = vec![
             ranked("m1", 10, "career", true),
-            ranked("m2",  9, "career", false),
-            ranked("m3",  9, "career", true),
-            ranked("m4",  9, "career", true),
+            ranked("m2", 9, "career", false),
+            ranked("m3", 9, "career", true),
+            ranked("m4", 9, "career", true),
         ];
         let mut rels: HashMap<String, (String, RelationshipTier)> = HashMap::new();
-        rels.insert("marcel@mistral.ai".into(),  ("Marcel".into(), RelationshipTier::Close));
-        rels.insert("leon@a16z.com".into(),      ("Leon".into(),   RelationshipTier::Peer));
-        rels.insert("george@comma.ai".into(),    ("George".into(), RelationshipTier::Peer));
-        rels.insert("susan@rippling.com".into(), ("Susan".into(),  RelationshipTier::Peer));
+        rels.insert(
+            "marcel@mistral.ai".into(),
+            ("Marcel".into(), RelationshipTier::Close),
+        );
+        rels.insert(
+            "leon@a16z.com".into(),
+            ("Leon".into(), RelationshipTier::Peer),
+        );
+        rels.insert(
+            "george@comma.ai".into(),
+            ("George".into(), RelationshipTier::Peer),
+        );
+        rels.insert(
+            "susan@rippling.com".into(),
+            ("Susan".into(), RelationshipTier::Peer),
+        );
         let ctx = AtomizeContext {
             relationships: rels,
             open_thread_ids: HashSet::new(),
@@ -610,33 +660,65 @@ mod tests {
     fn groups_unknown_senders_by_geography() {
         let mut envs = Vec::new();
         for i in 0..5 {
-            let mut e = env(&format!("ng{i}"), &format!("founder{i}@flutterwave.com"), "FW Founder", "YC W26 application", 100);
+            let mut e = env(
+                &format!("ng{i}"),
+                &format!("founder{i}@flutterwave.com"),
+                "FW Founder",
+                "YC W26 application",
+                100,
+            );
             e.origin_country = Some("NG".into());
             e.origin_city = Some("Lagos".into());
             envs.push(e);
         }
         for i in 0..3 {
-            let mut e = env(&format!("sf{i}"), &format!("vc{i}@sequoiacap.com"), "VC Person", "Curious about your AI thesis", 100);
+            let mut e = env(
+                &format!("sf{i}"),
+                &format!("vc{i}@sequoiacap.com"),
+                "VC Person",
+                "Curious about your AI thesis",
+                100,
+            );
             e.origin_country = Some("US".into());
             e.origin_city = Some("San Francisco".into());
             envs.push(e);
         }
-        let r: Vec<_> = envs.iter().map(|e| ranked(&e.id, 6, "career", false)).collect();
+        let r: Vec<_> = envs
+            .iter()
+            .map(|e| ranked(&e.id, 6, "career", false))
+            .collect();
         let ctx = AtomizeContext::for_test();
         let buckets = atomize_category(&r, &envs, &ctx, "career", 100);
         assert_eq!(buckets.len(), 1);
-        let labels: Vec<&str> = buckets[0].grouped_atoms.iter().map(|g| g.label.as_str()).collect();
+        let labels: Vec<&str> = buckets[0]
+            .grouped_atoms
+            .iter()
+            .map(|g| g.label.as_str())
+            .collect();
         assert!(labels.iter().any(|l| l.contains("Lagos")), "{:?}", labels);
-        assert!(labels.iter().any(|l| l.contains("San Francisco")), "{:?}", labels);
+        assert!(
+            labels.iter().any(|l| l.contains("San Francisco")),
+            "{:?}",
+            labels
+        );
     }
 
     #[test]
     fn caps_at_twenty_per_bucket() {
         let mut envs = Vec::new();
         for i in 0..47 {
-            envs.push(env(&format!("e{i:03}"), &format!("u{i}@x.com"), "U", "S", 100 + i));
+            envs.push(env(
+                &format!("e{i:03}"),
+                &format!("u{i}@x.com"),
+                "U",
+                "S",
+                100 + i,
+            ));
         }
-        let r: Vec<_> = envs.iter().map(|e| ranked(&e.id, 5, "career", false)).collect();
+        let r: Vec<_> = envs
+            .iter()
+            .map(|e| ranked(&e.id, 5, "career", false))
+            .collect();
         let ctx = AtomizeContext::for_test();
         let buckets = atomize_category(&r, &envs, &ctx, "career", 100);
         assert_eq!(buckets.len(), 1);
@@ -651,12 +733,27 @@ mod tests {
         // 25 mails spread across two days.
         let mut envs = Vec::new();
         for i in 0..15 {
-            envs.push(env(&format!("d1_{i}"), &format!("u{i}@x.com"), "U", "S", 1_700_000_000));
+            envs.push(env(
+                &format!("d1_{i}"),
+                &format!("u{i}@x.com"),
+                "U",
+                "S",
+                1_700_000_000,
+            ));
         }
         for i in 0..10 {
-            envs.push(env(&format!("d2_{i}"), &format!("v{i}@x.com"), "V", "S", 1_700_000_000 - SECS_PER_DAY));
+            envs.push(env(
+                &format!("d2_{i}"),
+                &format!("v{i}@x.com"),
+                "V",
+                "S",
+                1_700_000_000 - SECS_PER_DAY,
+            ));
         }
-        let r: Vec<_> = envs.iter().map(|e| ranked(&e.id, 5, "career", false)).collect();
+        let r: Vec<_> = envs
+            .iter()
+            .map(|e| ranked(&e.id, 5, "career", false))
+            .collect();
         let mut ctx = AtomizeContext::for_test();
         ctx.cap_per_bucket = 5; // force per-day buckets
         let buckets = atomize_category(&r, &envs, &ctx, "career", 1_700_000_000);
@@ -667,12 +764,19 @@ mod tests {
 
     #[test]
     fn summary_150_stays_under_150_chars() {
-        let envs = vec![
-            env("m1", "marcel@mistral.ai", "Marcel Renoir", "Re: ready to commit on the fellowship", 100),
-        ];
+        let envs = vec![env(
+            "m1",
+            "marcel@mistral.ai",
+            "Marcel Renoir",
+            "Re: ready to commit on the fellowship",
+            100,
+        )];
         let r = vec![ranked("m1", 10, "career", true)];
         let mut rels = HashMap::new();
-        rels.insert("marcel@mistral.ai".into(), ("Marcel".into(), RelationshipTier::Close));
+        rels.insert(
+            "marcel@mistral.ai".into(),
+            ("Marcel".into(), RelationshipTier::Close),
+        );
         let ctx = AtomizeContext {
             relationships: rels,
             open_thread_ids: HashSet::new(),
@@ -698,13 +802,20 @@ mod tests {
             ranked("b1", 7, "news_interests", false),
         ];
         let mut rels = HashMap::new();
-        rels.insert("marcel@mistral.ai".into(), ("Marcel".into(), RelationshipTier::Close));
+        rels.insert(
+            "marcel@mistral.ai".into(),
+            ("Marcel".into(), RelationshipTier::Close),
+        );
         let ctx = AtomizeContext {
             relationships: rels,
             ..AtomizeContext::for_test()
         };
         let buckets = atomize_category(&r, &envs, &ctx, "news_interests", 100);
-        let ids: Vec<&str> = buckets[0].source_mail_ids.iter().map(String::as_str).collect();
+        let ids: Vec<&str> = buckets[0]
+            .source_mail_ids
+            .iter()
+            .map(String::as_str)
+            .collect();
         assert_eq!(ids[0], "m1");
     }
 }

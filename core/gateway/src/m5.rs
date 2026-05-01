@@ -14,7 +14,7 @@
 
 use axum::{extract::State, http::StatusCode, Json};
 use mezaam_companion::{
-    plan_checkin, pick_resurface, CheckinPlan, CheckinSignals, ResurfaceCandidate, ResurfaceMood,
+    pick_resurface, plan_checkin, CheckinPlan, CheckinSignals, ResurfaceCandidate, ResurfaceMood,
     ResurfacePick, ResurfacingCaps,
 };
 use mezaam_proto::UserId;
@@ -112,7 +112,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+            .await
+            .unwrap();
         let out: CheckinPlanResponse = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(out.plan.opener, mezaam_companion::CheckinOpener::Nudge);
     }
@@ -137,7 +139,9 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+        let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+            .await
+            .unwrap();
         let out: ResurfaceResponse = serde_json::from_slice(&bytes).unwrap();
         assert!(out.pick.is_none());
     }

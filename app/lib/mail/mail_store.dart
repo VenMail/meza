@@ -24,7 +24,9 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-const int _kSchemaVersion = 1;
+import '../contacts/contact_profile.dart';
+
+const int _kSchemaVersion = 3;
 
 /// One mail account cached locally (mirror of server-side imap_account /
 /// email_account rows).
@@ -73,11 +75,16 @@ class MessageEnvelope {
   final String bodyPreview;
   final String fromAddress;
   final String fromDomain;
+  final String? fromDisplay; // Display name from email header
   final bool isOutbound;
   final bool unread;
   final bool hasAttachments;
+  final String folder;
   final int sentAtMs;
   final int serverSeq;
+  // Contact resolution fields (nullable until resolved)
+  final String? personId;
+  final String? resolvedDisplayName;
   // Sender geography from the Received-chain GeoIP decode.
   final String? originCountry;
   final String? originCity;
@@ -102,9 +109,11 @@ class MessageEnvelope {
     required this.bodyPreview,
     required this.fromAddress,
     required this.fromDomain,
+    this.fromDisplay,
     required this.isOutbound,
     required this.unread,
     required this.hasAttachments,
+    this.folder = 'inbox',
     required this.sentAtMs,
     required this.serverSeq,
     this.originCountry,
@@ -117,6 +126,8 @@ class MessageEnvelope {
     this.unsubscribeUrl,
     this.inReplyTo,
     this.referencesChain,
+    this.personId,
+    this.resolvedDisplayName,
   });
 
   Map<String, Object?> toRow() => {
@@ -128,9 +139,11 @@ class MessageEnvelope {
         'body_preview': bodyPreview,
         'from_address': fromAddress,
         'from_domain': fromDomain,
+        'from_display': fromDisplay,
         'is_outbound': isOutbound ? 1 : 0,
         'unread': unread ? 1 : 0,
         'has_attachments': hasAttachments ? 1 : 0,
+        'folder': folder,
         'sent_at': sentAtMs,
         'server_seq': serverSeq,
         'origin_country': originCountry,
@@ -143,6 +156,8 @@ class MessageEnvelope {
         'unsubscribe_url': unsubscribeUrl,
         'in_reply_to': inReplyTo,
         'references_chain': referencesChain,
+        'person_id': personId,
+        'resolved_display_name': resolvedDisplayName,
       };
 
   static MessageEnvelope fromRow(Map<String, Object?> r) => MessageEnvelope(
@@ -154,9 +169,11 @@ class MessageEnvelope {
         bodyPreview: (r['body_preview'] as String?) ?? '',
         fromAddress: (r['from_address'] as String?) ?? '',
         fromDomain: (r['from_domain'] as String?) ?? '',
+        fromDisplay: r['from_display'] as String?,
         isOutbound: (r['is_outbound'] as int? ?? 0) == 1,
         unread: (r['unread'] as int? ?? 1) == 1,
         hasAttachments: (r['has_attachments'] as int? ?? 0) == 1,
+        folder: (r['folder'] as String?) ?? 'inbox',
         sentAtMs: (r['sent_at'] as int?) ?? 0,
         serverSeq: (r['server_seq'] as int?) ?? 0,
         originCountry: r['origin_country'] as String?,
@@ -169,7 +186,45 @@ class MessageEnvelope {
         unsubscribeUrl: r['unsubscribe_url'] as String?,
         inReplyTo: r['in_reply_to'] as String?,
         referencesChain: r['references_chain'] as String?,
+        personId: r['person_id'] as String?,
+        resolvedDisplayName: r['resolved_display_name'] as String?,
       );
+
+  /// Create a copy with updated fields.
+  MessageEnvelope copyWith({
+    String? personId,
+    String? resolvedDisplayName,
+  }) {
+    return MessageEnvelope(
+      id: id,
+      accountId: accountId,
+      threadId: threadId,
+      messageUid: messageUid,
+      subject: subject,
+      bodyPreview: bodyPreview,
+      fromAddress: fromAddress,
+      fromDomain: fromDomain,
+      fromDisplay: fromDisplay,
+      isOutbound: isOutbound,
+      unread: unread,
+      hasAttachments: hasAttachments,
+      folder: folder,
+      sentAtMs: sentAtMs,
+      serverSeq: serverSeq,
+      originCountry: originCountry,
+      originCity: originCity,
+      authDkim: authDkim,
+      authSpf: authSpf,
+      authDmarc: authDmarc,
+      isBulk: isBulk,
+      listId: listId,
+      unsubscribeUrl: unsubscribeUrl,
+      inReplyTo: inReplyTo,
+      referencesChain: referencesChain,
+      personId: personId ?? this.personId,
+      resolvedDisplayName: resolvedDisplayName ?? this.resolvedDisplayName,
+    );
+  }
 
   /// Best-confidence authentication state across DKIM / SPF / DMARC.
   /// Used by the trust-badge dot in EmailSummaryCard.
@@ -188,6 +243,12 @@ class MessageEnvelope {
       return null;
     }
     return GeoTagLocal(country: originCountry, city: originCity);
+  }
+
+  /// Effective display name for UI.
+  /// Priority: resolved name > from header > email address.
+  String get effectiveDisplayName {
+    return resolvedDisplayName ?? fromDisplay ?? fromAddress;
   }
 }
 
@@ -334,11 +395,18 @@ class MailStore {
 
   static Future<void> _onCreate(Database db, int version) async {
     await _createV1(db);
+    await _createV2(db);
+    await _createV3(db);
   }
 
   static Future<void> _onUpgrade(Database db, int from, int to) async {
     // Forward-migration scaffold: each version bump appends its own block.
-    // v1 is the current schema, so no upgrade paths exist yet.
+    if (from < 2) {
+      await _createV2(db);
+    }
+    if (from < 3) {
+      await _createV3(db);
+    }
   }
 
   static Future<void> _createV1(Database db) async {
@@ -382,6 +450,7 @@ class MailStore {
         is_outbound      INTEGER NOT NULL DEFAULT 0,
         unread           INTEGER NOT NULL DEFAULT 1,
         has_attachments  INTEGER NOT NULL DEFAULT 0,
+        folder           TEXT NOT NULL DEFAULT 'inbox',
         sent_at          INTEGER NOT NULL DEFAULT 0,
         server_seq       INTEGER NOT NULL DEFAULT 0,
         UNIQUE (account_id, message_uid),
@@ -475,6 +544,88 @@ class MailStore {
     );
   }
 
+  // ── Schema v2: Contact resolution (email-to-person mapping) ─────────────
+
+  static Future<void> _createV2(Database db) async {
+    // Person profiles with optional user-defined aliases
+    await db.execute('''
+      CREATE TABLE contact_profiles (
+        person_id      TEXT PRIMARY KEY,
+        display_name   TEXT,
+        user_alias     TEXT,
+        emails         TEXT NOT NULL DEFAULT '[]',
+        phone_numbers  TEXT NOT NULL DEFAULT '[]',
+        created_at     INTEGER NOT NULL,
+        updated_at     INTEGER NOT NULL
+      );
+    ''');
+
+    // Email hash -> person mapping for fast resolution
+    await db.execute('''
+      CREATE TABLE email_person_mappings (
+        email_hash     TEXT PRIMARY KEY,
+        person_id      TEXT NOT NULL,
+        source         TEXT NOT NULL DEFAULT 'contact_sync',
+        FOREIGN KEY (person_id) REFERENCES contact_profiles(person_id) ON DELETE CASCADE
+      );
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_mappings_person ON email_person_mappings(person_id);',
+    );
+
+    // Add person resolution columns to messages (nullable - may be unknown)
+    await db.execute(
+      'ALTER TABLE messages ADD COLUMN person_id TEXT;',
+    );
+    await db.execute(
+      'ALTER TABLE messages ADD COLUMN resolved_display_name TEXT;',
+    );
+    await db.execute(
+      'CREATE INDEX idx_messages_person ON messages(person_id);',
+    );
+
+    // Add folder column if not exists (for existing v1 databases)
+    try {
+      await db.execute(
+        "ALTER TABLE messages ADD COLUMN folder TEXT NOT NULL DEFAULT 'inbox';",
+      );
+    } catch (_) {
+      // Column may already exist, ignore error
+    }
+  }
+
+  // ── Schema v3: Server-derived trust, header, and sender metadata ────────
+
+  static Future<void> _createV3(Database db) async {
+    Future<void> addColumn(String sql) async {
+      try {
+        await db.execute(sql);
+      } catch (_) {
+        // Existing installs may already have some columns from a dev build.
+      }
+    }
+
+    await addColumn('ALTER TABLE messages ADD COLUMN from_display TEXT;');
+    await addColumn('ALTER TABLE messages ADD COLUMN origin_country TEXT;');
+    await addColumn('ALTER TABLE messages ADD COLUMN origin_city TEXT;');
+    await addColumn(
+      'ALTER TABLE messages ADD COLUMN auth_dkim INTEGER NOT NULL DEFAULT 0;',
+    );
+    await addColumn(
+      'ALTER TABLE messages ADD COLUMN auth_spf INTEGER NOT NULL DEFAULT 0;',
+    );
+    await addColumn(
+      'ALTER TABLE messages ADD COLUMN auth_dmarc INTEGER NOT NULL DEFAULT 0;',
+    );
+    await addColumn(
+      'ALTER TABLE messages ADD COLUMN is_bulk INTEGER NOT NULL DEFAULT 0;',
+    );
+    await addColumn('ALTER TABLE messages ADD COLUMN list_id TEXT;');
+    await addColumn('ALTER TABLE messages ADD COLUMN unsubscribe_url TEXT;');
+    await addColumn('ALTER TABLE messages ADD COLUMN in_reply_to TEXT;');
+    await addColumn('ALTER TABLE messages ADD COLUMN references_chain TEXT;');
+  }
+
   // ── Accounts ───────────────────────────────────────────────────────────
 
   Future<void> upsertAccount(MailAccount a) async {
@@ -512,6 +663,47 @@ class MailStore {
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
+    });
+  }
+
+  /// Atomic sync transaction — applies a full delta batch (messages + attachments)
+  /// and advances the sync cursor in a single transaction. Prevents inconsistent
+  /// state if the app crashes mid-sync.
+  Future<void> applySyncBatch({
+    required String accountId,
+    required List<MessageEnvelope> messages,
+    required List<AttachmentMeta> attachments,
+    required int newServerSeq,
+    required int nowMs,
+  }) async {
+    await _db.transaction((txn) async {
+      // 1. Upsert all messages
+      for (final m in messages) {
+        await txn.insert(
+          'messages',
+          m.toRow(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      // 2. Upsert all attachments
+      for (final a in attachments) {
+        await txn.insert(
+          'attachments',
+          a.toRow(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      // 3. Advance sync cursor
+      await txn.insert(
+        'sync_cursor',
+        {
+          'account_id': accountId,
+          'last_server_seq': newServerSeq,
+          'last_pulled_at': nowMs,
+          'failure_streak': 0,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
     });
   }
 
@@ -799,7 +991,7 @@ class MailStore {
     final env = await findById(messageId);
     if (env == null) return;
     await _db.update(
-      'message_envelope',
+      'messages',
       {'unread': read ? 0 : 1},
       where: 'id = ?',
       whereArgs: [messageId],
@@ -826,7 +1018,7 @@ class MailStore {
     final env = await findById(messageId);
     if (env == null) return;
     await _db.update(
-      'message_envelope',
+      'messages',
       {'folder': 'archive'},
       where: 'thread_id = ?',
       whereArgs: [env.threadId],
@@ -858,7 +1050,7 @@ class MailStore {
     );
     if (removed == 0) return false;
     await _db.update(
-      'message_envelope',
+      'messages',
       {'folder': 'inbox'},
       where: 'thread_id = ?',
       whereArgs: [env.threadId],
@@ -870,4 +1062,97 @@ class MailStore {
       s.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
 
   Future<void> close() => _db.close();
+
+  // ── Contact Profiles & Email Resolution ────────────────────────────────
+
+  /// Insert or update a contact profile.
+  Future<void> upsertContactProfile(ContactProfile profile) async {
+    await _db.insert(
+      'contact_profiles',
+      profile.toJson(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Get a contact profile by person_id.
+  Future<ContactProfile?> getContactProfile(String personId) async {
+    final rows = await _db.query(
+      'contact_profiles',
+      where: 'person_id = ?',
+      whereArgs: [personId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return ContactProfile.fromJson(rows.first);
+  }
+
+  /// Create or update email->person mapping.
+  Future<void> upsertEmailMapping(EmailPersonMapping mapping) async {
+    await _db.insert(
+      'email_person_mappings',
+      mapping.toJson(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Look up person_id by email hash.
+  Future<String?> lookupPersonByEmail(String email) async {
+    final hash = EmailHasher.hash(email);
+    final rows = await _db.query(
+      'email_person_mappings',
+      where: 'email_hash = ?',
+      whereArgs: [hash],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['person_id'] as String?;
+  }
+
+  /// Get all contact profiles (for alias management UI).
+  Future<List<ContactProfile>> getAllContactProfiles() async {
+    final rows = await _db.query(
+      'contact_profiles',
+      orderBy: 'updated_at DESC',
+    );
+    return rows.map(ContactProfile.fromJson).toList();
+  }
+
+  /// Update user alias for a person.
+  Future<void> setUserAlias(String personId, String? alias) async {
+    await _db.update(
+      'contact_profiles',
+      {
+        'user_alias': alias,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'person_id = ?',
+      whereArgs: [personId],
+    );
+  }
+
+  /// Delete a contact profile and all its email mappings (cascades).
+  Future<void> deleteContactProfile(String personId) async {
+    await _db.delete(
+      'contact_profiles',
+      where: 'person_id = ?',
+      whereArgs: [personId],
+    );
+  }
+
+  /// Update message with resolved person info.
+  Future<void> updateMessagePersonResolution({
+    required String messageId,
+    required String? personId,
+    required String? resolvedDisplayName,
+  }) async {
+    await _db.update(
+      'messages',
+      {
+        'person_id': personId,
+        'resolved_display_name': resolvedDisplayName,
+      },
+      where: 'id = ?',
+      whereArgs: [messageId],
+    );
+  }
 }

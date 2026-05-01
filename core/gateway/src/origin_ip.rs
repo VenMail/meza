@@ -62,7 +62,9 @@ pub fn decode_received_chain(received: &[&str], geo: &dyn GeoIp) -> OriginInfo {
     let mut first_relay: Option<&'static str> = None;
 
     for line in received {
-        let Some(ip) = first_public_ip(line) else { continue };
+        let Some(ip) = first_public_ip(line) else {
+            continue;
+        };
 
         if let Some(relay) = relay_name_for(ip) {
             // Track the first relay we saw so we can surface it as the
@@ -138,19 +140,38 @@ fn is_public(ip: &IpAddr) -> bool {
 
 fn is_public_v4(v: &Ipv4Addr) -> bool {
     let o = v.octets();
-    if v.is_loopback() || v.is_link_local() || v.is_broadcast() || v.is_multicast() || v.is_unspecified() {
+    if v.is_loopback()
+        || v.is_link_local()
+        || v.is_broadcast()
+        || v.is_multicast()
+        || v.is_unspecified()
+    {
         return false;
     }
     // RFC1918
-    if o[0] == 10 { return false; }
-    if o[0] == 172 && (16..=31).contains(&o[1]) { return false; }
-    if o[0] == 192 && o[1] == 168 { return false; }
+    if o[0] == 10 {
+        return false;
+    }
+    if o[0] == 172 && (16..=31).contains(&o[1]) {
+        return false;
+    }
+    if o[0] == 192 && o[1] == 168 {
+        return false;
+    }
     // RFC6598 CGNAT
-    if o[0] == 100 && (64..=127).contains(&o[1]) { return false; }
+    if o[0] == 100 && (64..=127).contains(&o[1]) {
+        return false;
+    }
     // Documentation / TEST-NET (RFC 5737)
-    if o[0] == 192 && o[1] == 0 && o[2] == 2 { return false; }
-    if o[0] == 198 && (o[1] == 51 && o[2] == 100) { return false; }
-    if o[0] == 203 && o[1] == 0 && o[2] == 113 { return false; }
+    if o[0] == 192 && o[1] == 0 && o[2] == 2 {
+        return false;
+    }
+    if o[0] == 198 && (o[1] == 51 && o[2] == 100) {
+        return false;
+    }
+    if o[0] == 203 && o[1] == 0 && o[2] == 113 {
+        return false;
+    }
     true
 }
 
@@ -160,9 +181,13 @@ fn is_public_v6(v: &Ipv6Addr) -> bool {
     }
     let s = v.segments();
     // ULA fc00::/7
-    if (s[0] & 0xfe00) == 0xfc00 { return false; }
+    if (s[0] & 0xfe00) == 0xfc00 {
+        return false;
+    }
     // Link-local fe80::/10
-    if (s[0] & 0xffc0) == 0xfe80 { return false; }
+    if (s[0] & 0xffc0) == 0xfe80 {
+        return false;
+    }
     true
 }
 
@@ -183,38 +208,76 @@ fn relay_name_for(ip: IpAddr) -> Option<&'static str> {
     let o = v4.octets();
 
     // SendGrid (Twilio) — 167.89.0.0/17, 168.245.0.0/17.
-    if o[0] == 167 && o[1] == 89 { return Some("sendgrid"); }
-    if o[0] == 168 && o[1] == 245 { return Some("sendgrid"); }
+    if o[0] == 167 && o[1] == 89 {
+        return Some("sendgrid");
+    }
+    if o[0] == 168 && o[1] == 245 {
+        return Some("sendgrid");
+    }
 
     // Mailgun — 173.193.210.0/24, 198.61.254.0/24, 209.61.151.0/24.
-    if o[0] == 173 && o[1] == 193 && o[2] == 210 { return Some("mailgun"); }
-    if o[0] == 198 && o[1] == 61 && o[2] == 254 { return Some("mailgun"); }
-    if o[0] == 209 && o[1] == 61 && o[2] == 151 { return Some("mailgun"); }
+    if o[0] == 173 && o[1] == 193 && o[2] == 210 {
+        return Some("mailgun");
+    }
+    if o[0] == 198 && o[1] == 61 && o[2] == 254 {
+        return Some("mailgun");
+    }
+    if o[0] == 209 && o[1] == 61 && o[2] == 151 {
+        return Some("mailgun");
+    }
 
     // Postmark — 50.31.156.0/22, 50.31.32.0/19.
-    if o[0] == 50 && o[1] == 31 && (156..=159).contains(&o[2]) { return Some("postmark"); }
-    if o[0] == 50 && o[1] == 31 && (32..=63).contains(&o[2]) { return Some("postmark"); }
+    if o[0] == 50 && o[1] == 31 && (156..=159).contains(&o[2]) {
+        return Some("postmark");
+    }
+    if o[0] == 50 && o[1] == 31 && (32..=63).contains(&o[2]) {
+        return Some("postmark");
+    }
 
     // AWS SES (us-east-1 sending pool — partial list, common ones).
     // 23.249.208.0/20, 54.240.0.0/18.
-    if o[0] == 23 && o[1] == 249 && (208..=223).contains(&o[2]) { return Some("aws-ses"); }
-    if o[0] == 54 && o[1] == 240 { return Some("aws-ses"); }
+    if o[0] == 23 && o[1] == 249 && (208..=223).contains(&o[2]) {
+        return Some("aws-ses");
+    }
+    if o[0] == 54 && o[1] == 240 {
+        return Some("aws-ses");
+    }
 
     // Google MX (gmail-smtp-in). 209.85.128.0/17 is a large net used by
     // Google's outbound + MX. Treating as relay so the underlying
     // sender's geography is preferred when available.
-    if o[0] == 209 && o[1] == 85 { return Some("google"); }
-    if o[0] == 64 && o[1] == 233 { return Some("google"); }
-    if o[0] == 66 && o[1] == 102 { return Some("google"); }
-    if o[0] == 66 && o[1] == 249 { return Some("google"); }
-    if o[0] == 72 && o[1] == 14 && (192..=255).contains(&o[2]) { return Some("google"); }
-    if o[0] == 74 && o[1] == 125 { return Some("google"); }
-    if o[0] == 173 && o[1] == 194 { return Some("google"); }
+    if o[0] == 209 && o[1] == 85 {
+        return Some("google");
+    }
+    if o[0] == 64 && o[1] == 233 {
+        return Some("google");
+    }
+    if o[0] == 66 && o[1] == 102 {
+        return Some("google");
+    }
+    if o[0] == 66 && o[1] == 249 {
+        return Some("google");
+    }
+    if o[0] == 72 && o[1] == 14 && (192..=255).contains(&o[2]) {
+        return Some("google");
+    }
+    if o[0] == 74 && o[1] == 125 {
+        return Some("google");
+    }
+    if o[0] == 173 && o[1] == 194 {
+        return Some("google");
+    }
 
     // Microsoft / Outlook / Office365 outbound.
-    if o[0] == 40 && (74..=125).contains(&o[1]) { return Some("microsoft"); }
-    if o[0] == 52 && (96..=103).contains(&o[1]) { return Some("microsoft"); }
-    if o[0] == 104 && (40..=47).contains(&o[1]) { return Some("microsoft"); }
+    if o[0] == 40 && (74..=125).contains(&o[1]) {
+        return Some("microsoft");
+    }
+    if o[0] == 52 && (96..=103).contains(&o[1]) {
+        return Some("microsoft");
+    }
+    if o[0] == 104 && (40..=47).contains(&o[1]) {
+        return Some("microsoft");
+    }
 
     None
 }
@@ -225,7 +288,9 @@ mod tests {
 
     struct StaticGeo(Option<GeoLookup>);
     impl GeoIp for StaticGeo {
-        fn lookup(&self, _ip: IpAddr) -> Option<GeoLookup> { self.0.clone() }
+        fn lookup(&self, _ip: IpAddr) -> Option<GeoLookup> {
+            self.0.clone()
+        }
     }
 
     #[test]

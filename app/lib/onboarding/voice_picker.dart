@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+
+import '../companion/meza_character.dart';
 import '../design/tokens.dart';
-import '../companion/avatar_field.dart';
 
 /// Voice Identity Picker — onboarding step.
 ///
@@ -151,9 +152,9 @@ class _VoiceOptionState extends State<_VoiceOption>
         child: Column(
           children: [
             // Orb
-            AvatarField(
+            MezaCharacter(
               palette: widget.palette,
-              state: AvatarState.idle,
+              mood: MezaMood.idle,
               size: 140,
             ),
             const SizedBox(height: 24),

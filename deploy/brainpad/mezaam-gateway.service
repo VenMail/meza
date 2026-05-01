@@ -1,0 +1,49 @@
+[Unit]
+Description=Mezaam gateway (Rust, in-memory mode)
+Documentation=https://meza.brainpad.me/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=venservant
+Group=venservant
+WorkingDirectory=/opt/mezaam
+ExecStart=/opt/mezaam/mezaam-gateway
+Environment=MEZAAM_ADDR=127.0.0.1:9020
+Environment=RUST_LOG=info,mezaam_gateway=info
+
+# Google OAuth proxy credentials — populate with real values before
+# starting. Until then the /v1/oauth/google/* endpoints return 503
+# and the rest of the gateway works fine.
+Environment=GOOGLE_OAUTH_CLIENT_ID=
+Environment=GOOGLE_OAUTH_CLIENT_SECRET=
+Environment=GOOGLE_OAUTH_REDIRECT_URI=https://meza.brainpad.me/v1/oauth/google/callback
+
+# Crash recovery
+Restart=on-failure
+RestartSec=3s
+StartLimitBurst=5
+StartLimitIntervalSec=60
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/mezaam /var/log/mezaam
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+RestrictRealtime=true
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=mezaam-gateway
+
+[Install]
+WantedBy=multi-user.target

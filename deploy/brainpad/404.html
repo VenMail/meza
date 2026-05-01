@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Not here — Mezaam</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <style>
+    .miss {
+      min-height: 70vh;
+      display: grid;
+      place-items: center;
+      padding: 3rem 1.5rem;
+      text-align: center;
+    }
+    .miss svg { width: min(220px, 48vw); margin-bottom: 1.5rem; }
+    .miss h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin-bottom: 0.5rem; }
+    .miss p { color: var(--ink-muted); max-width: 40ch; margin: 0 auto 1.6rem; }
+  </style>
+</head>
+<body>
+
+<header class="nav">
+  <a href="/" class="brand">
+    <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+      <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#FF7B6B"/><stop offset="55%" stop-color="#FF8A3D"/>
+        <stop offset="100%" stop-color="#FFC94D"/>
+      </linearGradient></defs>
+      <path d="M20 3 C 28 3, 36 10, 36 19 C 37 28, 30 37, 20 37 C 11 37, 3 30, 3 21 C 3 11, 11 3, 20 3 Z" fill="url(#g)"/>
+      <ellipse cx="15" cy="19" rx="1.6" ry="2.6" fill="#1B1613" opacity="0.88"/>
+      <ellipse cx="25" cy="19" rx="1.6" ry="2.6" fill="#1B1613" opacity="0.88"/>
+    </svg>
+    <span>Mezaam</span>
+  </a>
+</header>
+
+<main>
+<section class="miss">
+  <svg viewBox="0 0 200 200" aria-hidden="true">
+    <defs>
+      <linearGradient id="shyGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#FF7B6B" stop-opacity="0.85"/>
+        <stop offset="100%" stop-color="#FFC94D" stop-opacity="0.9"/>
+      </linearGradient>
+    </defs>
+    <path d="M100 40 C 140 40, 175 75, 175 115 C 175 160, 140 180, 100 180
+             C 60 180, 25 160, 25 115 C 25 75, 60 40, 100 40 Z"
+          fill="url(#shyGrad)"/>
+    <!-- Shy mood: eyes look down, half-closed -->
+    <ellipse cx="80" cy="120" rx="4" ry="3" fill="#1B1613" opacity="0.88"/>
+    <ellipse cx="120" cy="120" rx="4" ry="3" fill="#1B1613" opacity="0.88"/>
+  </svg>
+
+  <h1>I couldn't find that page.</h1>
+  <p>
+    Meza looked. It's not here. Maybe the link is old, or maybe it
+    was never there at all.
+  </p>
+  <a class="btn primary" href="/">Back to the front page</a>
+</section>
+</main>
+
+</body>
+</html>

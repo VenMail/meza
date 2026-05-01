@@ -8,21 +8,21 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use mezaam_memory::PersonId;
 use mezaam_opportunities::DiscoverRunner;
 use mezaam_outreach::{MessageDeliverer, WhatsAppCloudDeliverer};
-use mezaam_memory::PersonId;
 use mezaam_proto::UserId;
-use uuid::Uuid;
 use mezaam_skills::{
     ConsentTier, Skill, SkillCtx, SkillError, SkillManifest, SkillOutput, SkillResult, TaskRequest,
 };
-use std::time::Duration;
 use mezaam_store::{
     OpportunityCatalog, OpportunityStateStore as _, SqliteOpportunityCatalog,
     SqliteOpportunityStateStore,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::time::Duration;
+use uuid::Uuid;
 
 // ── whatsapp.send_dm ─────────────────────────────────────────────────────────
 
@@ -72,8 +72,8 @@ impl Skill for WhatsAppSendDm {
     }
 
     async fn execute(&self, ctx: &SkillCtx, input: Value) -> SkillResult<SkillOutput> {
-        let parsed: WhatsAppInput = serde_json::from_value(input)
-            .map_err(|e| SkillError::InvalidInput(e.to_string()))?;
+        let parsed: WhatsAppInput =
+            serde_json::from_value(input).map_err(|e| SkillError::InvalidInput(e.to_string()))?;
 
         let user_id = UserId(
             Uuid::parse_str(&ctx.user_id)
@@ -117,18 +117,16 @@ impl Skill for OpportunityDiscover {
     }
 
     async fn execute(&self, ctx: &SkillCtx, _input: Value) -> SkillResult<SkillOutput> {
-        let catalog: Arc<dyn OpportunityCatalog> = Arc::new(
-            SqliteOpportunityCatalog::new(ctx.store.master().clone()),
-        );
+        let catalog: Arc<dyn OpportunityCatalog> =
+            Arc::new(SqliteOpportunityCatalog::new(ctx.store.master().clone()));
         let runner = DiscoverRunner::new(catalog).with_defaults();
         let reports = runner.run().await;
 
         let total_written: usize = reports.iter().map(|r| r.written).sum();
         let total_fetched: usize = reports.iter().map(|r| r.fetched).sum();
 
-        let spoken = format!(
-            "Pulled {total_fetched} opportunities, added {total_written} fresh ones."
-        );
+        let spoken =
+            format!("Pulled {total_fetched} opportunities, added {total_written} fresh ones.");
         Ok(SkillOutput::new(json!({
             "fetched": total_fetched,
             "written": total_written,
@@ -174,16 +172,13 @@ impl Skill for OpportunityApplyAssist {
     }
 
     async fn execute(&self, ctx: &SkillCtx, input: Value) -> SkillResult<SkillOutput> {
-        let parsed: ApplyAssistInput = serde_json::from_value(input)
-            .map_err(|e| SkillError::InvalidInput(e.to_string()))?;
+        let parsed: ApplyAssistInput =
+            serde_json::from_value(input).map_err(|e| SkillError::InvalidInput(e.to_string()))?;
 
         let catalog = SqliteOpportunityCatalog::new(ctx.store.master().clone());
-        let opp = catalog
-            .get(&parsed.opportunity_id)
-            .await?
-            .ok_or_else(|| SkillError::InvalidInput(format!(
-                "unknown opportunity: {}", parsed.opportunity_id
-            )))?;
+        let opp = catalog.get(&parsed.opportunity_id).await?.ok_or_else(|| {
+            SkillError::InvalidInput(format!("unknown opportunity: {}", parsed.opportunity_id))
+        })?;
 
         let (cover, summary) = match &ctx.llm {
             Some(llm) => {
@@ -202,9 +197,7 @@ impl Skill for OpportunityApplyAssist {
 
         let tenant = ctx.store.tenant(&ctx.user_id).await?;
         let state = SqliteOpportunityStateStore::new(tenant.pool);
-        state
-            .link_apply_assist(&opp.id, &ctx.job_id)
-            .await?;
+        state.link_apply_assist(&opp.id, &ctx.job_id).await?;
 
         Ok(SkillOutput::new(json!({
             "opportunity_id": opp.id,
@@ -230,7 +223,11 @@ fn build_prompt(opp: &mezaam_store::Opportunity, about_me: &str) -> String {
         title = opp.title,
         org = opp.organization,
         loc = opp.location,
-        desc = if opp.summary.is_empty() { "(not provided)" } else { opp.summary.as_str() },
+        desc = if opp.summary.is_empty() {
+            "(not provided)"
+        } else {
+            opp.summary.as_str()
+        },
         about = if about_me.trim().is_empty() {
             "(candidate provided no extra context; keep the letter warm and general)"
         } else {
@@ -253,7 +250,11 @@ fn fallback_cover(opp: &mezaam_store::Opportunity) -> String {
          I'm excited to apply for {title}. I've been following the work at {org} and \
          believe my background is a strong fit.\n\n\
          I'd love to share more. Thank you for considering my application.\n",
-        org = if opp.organization.is_empty() { "hiring" } else { opp.organization.as_str() },
+        org = if opp.organization.is_empty() {
+            "hiring"
+        } else {
+            opp.organization.as_str()
+        },
         title = opp.title,
     )
 }
@@ -314,8 +315,8 @@ impl Skill for BrowserRunTask {
     }
 
     async fn execute(&self, ctx: &SkillCtx, input: Value) -> SkillResult<SkillOutput> {
-        let parsed: BrowserRunInput = serde_json::from_value(input)
-            .map_err(|e| SkillError::InvalidInput(e.to_string()))?;
+        let parsed: BrowserRunInput =
+            serde_json::from_value(input).map_err(|e| SkillError::InvalidInput(e.to_string()))?;
         let bu = ctx
             .browser
             .clone()
@@ -408,23 +409,17 @@ impl Skill for OpportunityAutoApply {
     }
 
     async fn execute(&self, ctx: &SkillCtx, input: Value) -> SkillResult<SkillOutput> {
-        let parsed: AutoApplyInput = serde_json::from_value(input)
-            .map_err(|e| SkillError::InvalidInput(e.to_string()))?;
+        let parsed: AutoApplyInput =
+            serde_json::from_value(input).map_err(|e| SkillError::InvalidInput(e.to_string()))?;
         let bu = ctx
             .browser
             .clone()
             .ok_or_else(|| SkillError::Internal("BROWSER_USE_API_KEY not set".into()))?;
 
         let catalog = SqliteOpportunityCatalog::new(ctx.store.master().clone());
-        let opp = catalog
-            .get(&parsed.opportunity_id)
-            .await?
-            .ok_or_else(|| {
-                SkillError::InvalidInput(format!(
-                    "unknown opportunity: {}",
-                    parsed.opportunity_id
-                ))
-            })?;
+        let opp = catalog.get(&parsed.opportunity_id).await?.ok_or_else(|| {
+            SkillError::InvalidInput(format!("unknown opportunity: {}", parsed.opportunity_id))
+        })?;
 
         // Memory-map enrichment: mine the user's own sent mail for
         // signals the agent can feed into the application form
@@ -565,12 +560,19 @@ impl Skill for OpportunityAutoApply {
             }
         }
 
-        let spoken = match state.output.as_ref()
-            .and_then(|v| v.get("status")).and_then(Value::as_str)
+        let spoken = match state
+            .output
+            .as_ref()
+            .and_then(|v| v.get("status"))
+            .and_then(Value::as_str)
         {
             Some("submitted") => format!("Submitted application for {}.", opp.title),
-            Some("review_required") => "Filled the form. Waiting for you to confirm before I submit.".into(),
-            Some("questions_pending") => "I filled what I could. Need a couple of answers from you.".into(),
+            Some("review_required") => {
+                "Filled the form. Waiting for you to confirm before I submit.".into()
+            }
+            Some("questions_pending") => {
+                "I filled what I could. Need a couple of answers from you.".into()
+            }
             _ => "Applied what I could. Check the result.".into(),
         };
 

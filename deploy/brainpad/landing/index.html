@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0705">
+  <meta name="description" content="Mezaam — AI-powered email companion. Connect and manage all your emails in one place that knows you, briefs you, and helps you stay close with the people who matter.">
+  <meta property="og:title" content="Mezaam">
+  <meta property="og:description" content="Your email, finally working for you.">
+  <meta property="og:image" content="https://meza.brainpad.me/icons/Icon-512.png">
+  <title>Mezaam — your email, finally working for you</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --void:     #0b0705;
+      --surface:  #181110;
+      --raised:   #241e18;
+      --overlay:  #25201d;
+      --ink:      #f5ede0;
+      --muted:    #9a8f82;
+      --subtle:   #5a4e44;
+      --ember:    #ff8a3d;
+      --emerald:  #6fb091;
+      --coral:    #ff7b6b;
+      --gold:     #ffc94d;
+    }
+
+    html, body {
+      min-height: 100%;
+      background: var(--void);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ── HERO ── */
+    .hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 64px 24px 48px;
+      text-align: center;
+    }
+
+    /* ── MEZA CHARACTER ── */
+    #meza-canvas {
+      width: 240px;
+      height: 240px;
+      cursor: pointer;
+      margin-bottom: 40px;
+      /* isolated compositor layer — avoids repainting surrounding elements */
+      will-change: transform, filter;
+      transform: translateZ(0);
+      filter: drop-shadow(0 0 40px rgba(255,138,61,0.12));
+      transition: filter .3s ease;
+    }
+    #meza-canvas:hover {
+      filter: drop-shadow(0 0 60px rgba(255,138,61,0.22));
+    }
+
+    /* Respect reduced-motion users */
+    @media (prefers-reduced-motion: reduce) {
+      [data-reveal] { opacity: 1 !important; transform: none !important; transition: none !important; }
+    }
+
+    /* ── HEADLINE ── */
+    .hero h1 {
+      font-size: clamp(2rem, 5.6vw, 3.4rem);
+      font-weight: 800;
+      letter-spacing: -.035em;
+      line-height: 1.08;
+      max-width: 720px;
+      margin-bottom: 20px;
+    }
+    .hero h1 .em  { color: var(--ember); }
+    .hero .eyebrow {
+      font-size: .78rem;
+      font-weight: 700;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+      color: var(--subtle);
+      margin-bottom: 18px;
+    }
+
+    /* ── PROBLEM → SOLUTION BRIDGE ── */
+    .bridge {
+      max-width: 620px;
+      font-size: clamp(1rem, 2.2vw, 1.15rem);
+      color: var(--muted);
+      line-height: 1.72;
+      margin-bottom: 48px;
+    }
+    .bridge strong { color: var(--ink); font-weight: 600; }
+
+    /* ── CTA ── */
+    .cta-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 14px 28px;
+      border-radius: 50px;
+      font-size: .95rem;
+      font-weight: 600;
+      text-decoration: none;
+      border: none;
+      cursor: pointer;
+      transition: transform .15s, opacity .15s, box-shadow .15s;
+    }
+    .btn:hover  { transform: translateY(-2px); opacity: .92; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+    .btn:active { transform: none; opacity: .8; }
+    .btn-primary   { background: var(--ember); color: var(--void); }
+    .btn-secondary { background: var(--surface); color: var(--ink); border: 1px solid var(--raised); }
+
+    /* ── SECTION DIVIDER ── */
+    .section {
+      max-width: 800px;
+      margin: 0 auto;
+      padding: 0 24px 80px;
+    }
+
+    /* ── THE PROBLEM BLOCK ── */
+    .problem {
+      background: var(--surface);
+      border: 1px solid var(--raised);
+      border-radius: 20px;
+      padding: 36px 40px;
+      margin-bottom: 40px;
+    }
+    .problem-label {
+      font-size: .75rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+      color: var(--subtle);
+      margin-bottom: 16px;
+    }
+    .problem p {
+      font-size: 1.05rem;
+      color: var(--muted);
+      line-height: 1.8;
+    }
+    .problem p + p { margin-top: 14px; }
+    .problem strong { color: var(--ink); font-weight: 500; }
+
+    /* ── FEATURES ── */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 56px;
+    }
+    .feature-card {
+      background: var(--surface);
+      border: 1px solid var(--raised);
+      border-radius: 16px;
+      padding: 24px;
+    }
+    .feature-icon {
+      font-size: 1.6rem;
+      margin-bottom: 12px;
+      display: block;
+    }
+    .feature-title {
+      font-size: .95rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+    .feature-desc {
+      font-size: .85rem;
+      color: var(--muted);
+      line-height: 1.65;
+    }
+
+    /* ── VENMAIL BADGE ── */
+    .venmail-badge {
+      text-align: center;
+      padding: 32px 24px 48px;
+      border-top: 1px solid var(--raised);
+    }
+    .venmail-badge p {
+      font-size: .9rem;
+      color: var(--subtle);
+      font-style: italic;
+    }
+    .venmail-badge strong {
+      color: var(--muted);
+      font-style: normal;
+      font-weight: 600;
+    }
+
+    /* ── FOOTER ── */
+    footer {
+      border-top: 1px solid var(--raised);
+      text-align: center;
+      padding: 24px;
+      font-size: .8rem;
+      color: var(--subtle);
+    }
+    footer a { color: var(--muted); text-decoration: none; }
+    footer a:hover { color: var(--ink); }
+
+    /* ── REVEAL ANIMATIONS ── */
+    [data-reveal] {
+      opacity: 0;
+      transform: translateY(28px);
+      transition: opacity .65s cubic-bezier(.22,.68,0,1.2),
+                  transform .65s cubic-bezier(.22,.68,0,1.2);
+      transition-delay: var(--reveal-delay, 0ms);
+    }
+    [data-reveal].visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    /* hero canvas enters from scale rather than translate */
+    #meza-canvas[data-reveal] {
+      transform: scale(.88) translateY(12px);
+    }
+    #meza-canvas[data-reveal].visible {
+      transform: scale(1) translateY(0);
+    }
+
+    /* ── SPACING IMPROVEMENTS ── */
+    .hero {
+      padding-top: 80px;
+      padding-bottom: 64px;
+      gap: 0;               /* explicit spacing below */
+    }
+    #meza-canvas { margin-bottom: 48px; }
+    .hero h1     { margin-bottom: 28px; }
+    .bridge      { margin-bottom: 56px; }
+
+    .section { padding-bottom: 96px; }
+
+    .problem {
+      padding: 40px 48px;
+      margin-bottom: 56px;
+    }
+    .problem-label { margin-bottom: 20px; }
+    .problem p { line-height: 1.85; }
+    .problem p + p { margin-top: 18px; }
+
+    .features-grid {
+      gap: 20px;
+      margin-bottom: 72px;
+    }
+    .feature-card {
+      padding: 28px;
+      transition: transform .2s ease, box-shadow .2s ease;
+    }
+    .feature-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 36px rgba(0,0,0,.4);
+    }
+    .feature-icon  { margin-bottom: 16px; }
+    .feature-title { margin-bottom: 10px; }
+
+    .venmail-badge { padding: 40px 24px 56px; }
+
+    @media (max-width: 480px) {
+      .problem { padding: 28px 24px; }
+      .hero h1 { font-size: 1.7rem; }
+      .bridge  { margin-bottom: 40px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- HERO -->
+  <section class="hero">
+    <canvas id="meza-canvas" width="480" height="480"
+            title="Meet Meza — click to say hello"
+            data-reveal style="--reveal-delay:0ms"></canvas>
+
+    <div class="eyebrow" data-reveal style="--reveal-delay:80ms">The email companion</div>
+
+    <h1 data-reveal style="--reveal-delay:160ms">
+      Your inbox, finally <span class="em">working for you.</span>
+    </h1>
+
+    <p class="bridge" data-reveal style="--reveal-delay:220ms">
+      You have <strong>multiple email addresses</strong> across Gmail, Outlook, custom domains —
+      each one a doorway to a different part of your life.
+      The most important messages: your family, your deals, your growth —
+      sit buried under newsletters, notifications, and noise.
+      <strong>Mezaam changes that.</strong> One AI companion that reads across all your inboxes,
+      remembers everyone who matters, briefs you the way you think,
+      and reaches out on your behalf — before you even realise you've drifted.
+    </p>
+
+    <div class="cta-row" data-reveal style="--reveal-delay:340ms">
+      <a class="btn btn-primary" href="https://meza.brainpad.me">Open the app</a>
+      <a class="btn btn-secondary" href="https://meza.brainpad.me/download/mezaam-latest.apk">↓ Android APK</a>
+    </div>
+  </section>
+
+  <!-- PROBLEM → SOLUTION -->
+  <div class="section">
+    <div class="problem" data-reveal>
+      <div class="problem-label">The problem we're solving</div>
+      <p>
+        Mail clients have been stuck in the era of the <strong>Post Office</strong> for 25 years —
+        a place you visit to read what has arrived and send new things.
+        Meanwhile, email has quietly become the <strong>most important digital identity you own</strong>:
+        every bank alert, tax notice, loved-one's message, newsletter you actually care about,
+        and professional introduction flows through it.
+      </p>
+      <p>
+        Most people <strong>can't maximise these identities</strong> — not because they don't care,
+        but because the interface has never evolved beyond a sorted list.
+        There's no memory. No relationship context. No proactive intelligence.
+        Just an inbox that grows faster than you can read it.
+      </p>
+    </div>
+
+    <!-- FEATURES -->
+    <div class="features-grid">
+      <div class="feature-card" data-reveal style="--reveal-delay:0ms">
+        <span class="feature-icon">🧠</span>
+        <div class="feature-title">Persistent memory</div>
+        <p class="feature-desc">Meza builds a model of every connection —
+          their interests, your history, the last time you talked.
+          Context that follows you across every inbox.</p>
+      </div>
+      <div class="feature-card" data-reveal style="--reveal-delay:80ms">
+        <span class="feature-icon">📋</span>
+        <div class="feature-title">Daily briefing, your way</div>
+        <p class="feature-desc">A morning audio flash-briefing: loved ones first,
+          then deals, then the things worth knowing.
+          Skims the noise so you never miss what matters.</p>
+      </div>
+      <div class="feature-card" data-reveal style="--reveal-delay:160ms">
+        <span class="feature-icon">✍️</span>
+        <div class="feature-title">Voice done right</div>
+        <p class="feature-desc">Hold the mic, say what you mean.
+          Meza writes the email — in your voice, with the right context,
+          ready for one-tap send.</p>
+      </div>
+      <div class="feature-card" data-reveal style="--reveal-delay:240ms">
+        <span class="feature-icon">🤝</span>
+        <div class="feature-title">Proactive outreach</div>
+        <p class="feature-desc">Meza notices when you've gone quiet with
+          someone you care about and surfaces a ready draft —
+          before the relationship quietly fades.</p>
+      </div>
+      <div class="feature-card" data-reveal style="--reveal-delay:320ms">
+        <span class="feature-icon">📬</span>
+        <div class="feature-title">All inboxes, one place</div>
+        <p class="feature-desc">Gmail, Outlook, custom domains — connect them all.
+          Meza presents a unified view ranked by what matters to you,
+          not by arrival time.</p>
+      </div>
+      <div class="feature-card" data-reveal style="--reveal-delay:400ms">
+        <span class="feature-icon">🔒</span>
+        <div class="feature-title">Your tokens, your data</div>
+        <p class="feature-desc">OAuth tokens stay on your device.
+          Meza never stores your email content on our servers.
+          The privacy light tells you, at a glance, what left the device.</p>
+      </div>
+    </div>
+
+    <!-- VENMAIL BADGE -->
+    <div class="venmail-badge" data-reveal>
+      <p><em>From the founders of <strong>Venmail</strong> —<br>
+      the infrastructure layer that already moves millions of messages a day.</em></p>
+    </div>
+  </div>
+
+  <footer>
+    <p>&copy; 2026 Brainpad &nbsp;·&nbsp;
+       <a href="https://meza.brainpad.me">Launch app</a> &nbsp;·&nbsp;
+       <a href="https://meza.brainpad.me/download/mezaam-latest.apk">Android APK</a> &nbsp;·&nbsp;
+       <a href="/legal/privacy.html">Privacy</a>
+    </p>
+  </footer>
+
+<script>
+// ── Meza Character — faithful HTML5 Canvas reproduction of _MezaPainter ──
+//
+// Matches the Flutter CustomPainter exactly:
+//   • Body: cubic Bézier squircle (rx = r*1.03, ry = r*0.97)
+//   • Gradient: Voice A — #FF7B6B → #FF8A3D → #FFC94D (top→bottom)
+//   • Ambient glow: radial, amber at 28% opacity, radius 1.6×
+//   • Eyes: dark ovals at cx ± r*0.28, cy - r*0.14
+//           eyeRx = r*0.10, eyeRy = r*0.16*0.82 (idle eyeOpen)
+//   • Eye highlight: primary at 22% opacity, offset up-left
+//   • Mouth: thin soft arc at cy + r*0.22 (resting neutral)
+//   • Breath: amplitude 2px, period 4 s (idle MezaMood)
+//   • Blink: random interval 3–7 s, 150 ms close + 100 ms open
+//   • Gaze: follows cursor, max ±r*0.12 offset, eased
+
+(function () {
+  const canvas = document.getElementById('meza-canvas');
+  const ctx    = canvas.getContext('2d', { alpha: true, desynchronized: true });
+  // Cap DPR at 1.5 — visually indistinguishable from 2 for this shape, half the pixel work
+  const DPR    = Math.min(window.devicePixelRatio || 1, 1.5);
+  const SIZE   = 480;
+
+  canvas.width  = SIZE * DPR;
+  canvas.height = SIZE * DPR;
+  ctx.scale(DPR, DPR);
+
+  const CX = SIZE / 2;
+  const CY = SIZE / 2;
+
+  // ── palette (Voice A) ──
+  const C_CORAL  = '#FF7B6B';
+  const C_EMBER  = '#FF8A3D';
+  const C_GOLD   = '#FFC94D';
+  const C_DARK   = '#1B1613';
+  const C_HL     = 'rgba(255,138,61,.22)';
+
+  // ── animation state ──
+  let t        = 0;          // elapsed seconds
+  let blinkT   = 0;          // 0=open, >0=closing/opening
+  let blinkDir = 1;          // +1=closing, -1=opening
+  let nextBlink = randBlink();
+  let gazeTarget = { x: 0, y: 0 };
+  let gazeCurrent= { x: 0, y: 0 };
+  let pokeT    = 0;          // poke reaction 0→1
+  let lastTime = null;
+
+  function randBlink() { return 3 + Math.random() * 4; }
+
+  // ── input (throttled to rAF, passive listeners to avoid blocking scroll) ──
+  let pendingEx = null, pendingEy = null, moveScheduled = false;
+  let cachedRect = null;
+  function invalidateRect() { cachedRect = null; }
+
+  function onMove(ex, ey) {
+    pendingEx = ex; pendingEy = ey;
+    if (!moveScheduled) {
+      moveScheduled = true;
+      requestAnimationFrame(() => {
+        moveScheduled = false;
+        if (!cachedRect) cachedRect = canvas.getBoundingClientRect();
+        const rect = cachedRect;
+        const mx = (pendingEx - rect.left - rect.width / 2) / (rect.width / 2);
+        const my = (pendingEy - rect.top  - rect.height / 2) / (rect.height / 2);
+        gazeTarget.x = Math.max(-0.18, Math.min(0.18, mx * 0.18));
+        gazeTarget.y = Math.max(-0.18, Math.min(0.18, my * 0.18));
+      });
+    }
+  }
+  // Passive mousemove — MUST NOT block scroll
+  window.addEventListener('mousemove', e => onMove(e.clientX, e.clientY), { passive: true });
+  window.addEventListener('touchmove', e => {
+    if (e.touches[0]) onMove(e.touches[0].clientX, e.touches[0].clientY);
+  }, { passive: true });
+  // Rect cache invalidation — scroll/resize move the canvas
+  window.addEventListener('scroll',  invalidateRect, { passive: true });
+  window.addEventListener('resize',  invalidateRect, { passive: true });
+
+  canvas.addEventListener('click', () => { pokeT = 0.001; });
+
+  // ── cubic Bézier squircle (matches _blobPath) ──
+  function drawSquircle(cx, cy, r) {
+    const wobble = Math.sin(t) * (r * 0.012);
+    const rr = r + wobble;
+    const rx = rr * 1.03;
+    const ry = rr * 0.97;
+    const K  = 0.5522847498;
+    const kx = rx * K;
+    const ky = ry * K;
+
+    ctx.beginPath();
+    ctx.moveTo(cx,      cy - ry);           // top
+    ctx.bezierCurveTo(
+      cx + kx, cy - ry,
+      cx + rx, cy - ky,
+      cx + rx, cy           // right
+    );
+    ctx.bezierCurveTo(
+      cx + rx, cy + ky,
+      cx + kx, cy + ry,
+      cx,      cy + ry      // bottom
+    );
+    ctx.bezierCurveTo(
+      cx - kx, cy + ry,
+      cx - rx, cy + ky,
+      cx - rx, cy           // left
+    );
+    ctx.bezierCurveTo(
+      cx - rx, cy - ky,
+      cx - kx, cy - ry,
+      cx,      cy - ry      // back to top
+    );
+    ctx.closePath();
+  }
+
+  // ── visibility gating: pause rAF when canvas is off-screen or tab hidden ──
+  let canvasVisible = true;
+  let tabVisible    = !document.hidden;
+  let rafId         = null;
+
+  const viz = new IntersectionObserver(
+    (entries) => {
+      canvasVisible = entries[0].isIntersecting;
+      scheduleDraw();
+    },
+    { threshold: 0 }
+  );
+  viz.observe(canvas);
+
+  document.addEventListener('visibilitychange', () => {
+    tabVisible = !document.hidden;
+    scheduleDraw();
+  });
+
+  function shouldAnimate() { return canvasVisible && tabVisible; }
+
+  function scheduleDraw() {
+    if (shouldAnimate() && rafId === null) {
+      lastTime = null;              // reset dt so no jump after resume
+      rafId = requestAnimationFrame(draw);
+    }
+  }
+
+  // ── main draw ──
+  function draw(now) {
+    rafId = null;
+    if (!shouldAnimate()) return;   // hard stop — no rAF scheduled
+
+    if (!lastTime) lastTime = now;
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    t += dt;
+
+    // Blink update
+    nextBlink -= dt;
+    if (nextBlink <= 0 && blinkT <= 0) {
+      blinkT   = 0.001;
+      blinkDir = 1;
+    }
+    if (blinkT > 0) {
+      blinkT += blinkDir * dt / 0.15;
+      if (blinkT >= 1) { blinkDir = -1; }
+      if (blinkT <= 0) { blinkT = 0; nextBlink = randBlink(); }
+    }
+
+    // Poke reaction (pop scale)
+    if (pokeT > 0) pokeT = Math.min(pokeT + dt / 0.2, 1);
+
+    // Gaze ease
+    const gazeEase = 1 - Math.pow(0.005, dt);
+    gazeCurrent.x += (gazeTarget.x - gazeCurrent.x) * gazeEase;
+    gazeCurrent.y += (gazeTarget.y - gazeCurrent.y) * gazeEase;
+
+    ctx.clearRect(0, 0, SIZE, SIZE);
+
+    // ── compute params (idle mood) ──
+    const BREATH_AMP  = 2;
+    const EYE_OPEN    = 0.82;
+    const BODY_SCALE  = 1.0;
+
+    const breathT   = 0.5 + 0.5 * Math.sin(t * Math.PI * 2 / 4);   // 4 s period
+    const breathAmp = BREATH_AMP * breathT;
+    const baseR     = SIZE * 0.42 * BODY_SCALE;
+    // Poke pop: triangle ease 0→1→0 maps to 0→6%→0 scale pulse
+    const pokeEase  = pokeT < 0.5 ? pokeT * 2 : (1 - pokeT) * 2;
+    const pokePop   = pokeEase * 0.06;
+    const radius    = baseR + breathAmp * (1 + pokePop);
+
+    // ── glow (idle glow=0, we add a soft ambient for the landing page) ──
+    const GLOW = 0.16;
+    const grad = ctx.createRadialGradient(CX, CY, 0, CX, CY, radius * 1.6);
+    grad.addColorStop(0, `rgba(255,138,61,${GLOW})`);
+    grad.addColorStop(1, 'rgba(255,138,61,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(CX, CY, radius * 1.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    // ── body ──
+    const bodyGrad = ctx.createLinearGradient(CX, CY - radius, CX, CY + radius);
+    bodyGrad.addColorStop(0,    C_CORAL);
+    bodyGrad.addColorStop(0.5,  C_EMBER);
+    bodyGrad.addColorStop(1,    C_GOLD);
+
+    drawSquircle(CX, CY, radius);
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+
+    // ── specular highlight (top-left inner catch-light) ──
+    const hlGrad = ctx.createRadialGradient(
+      CX - radius * 0.28, CY - radius * 0.32, 0,
+      CX - radius * 0.28, CY - radius * 0.32, radius * 0.55
+    );
+    hlGrad.addColorStop(0, 'rgba(255,255,255,0.18)');
+    hlGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    drawSquircle(CX, CY, radius);
+    ctx.fillStyle = hlGrad;
+    ctx.fill();
+
+    // ── eyes ──
+    const blinkSquint = 1 - blinkT;
+    const eyeOffX   = radius * 0.28;
+    const eyeY      = CY - radius * 0.14;
+    const eyeRx     = radius * 0.10;
+    const eyeRyOpen = radius * 0.16 * EYE_OPEN;
+    const eyeRy     = eyeRyOpen * Math.max(0, blinkSquint);
+    const gx        = gazeCurrent.x * radius;
+    const gy        = gazeCurrent.y * radius;
+
+    // left eye
+    ctx.save();
+    ctx.translate(CX - eyeOffX + gx, eyeY + gy);
+    ctx.scale(1, eyeRy / eyeRx);
+    ctx.beginPath();
+    ctx.arc(0, 0, eyeRx, 0, Math.PI * 2);
+    ctx.fillStyle = C_DARK;
+    ctx.fill();
+    ctx.restore();
+
+    // right eye
+    ctx.save();
+    ctx.translate(CX + eyeOffX + gx, eyeY + gy);
+    ctx.scale(1, eyeRy / eyeRx);
+    ctx.beginPath();
+    ctx.arc(0, 0, eyeRx, 0, Math.PI * 2);
+    ctx.fillStyle = C_DARK;
+    ctx.fill();
+    ctx.restore();
+
+    // eye highlights
+    if (eyeRy > 2) {
+      const drawHighlight = (ex, ey) => {
+        ctx.save();
+        ctx.translate(ex - eyeRx * 0.25, ey - eyeRy * 0.35);
+        ctx.scale(1, eyeRy * 0.4 / (eyeRx * 0.5));
+        ctx.beginPath();
+        ctx.arc(0, 0, eyeRx * 0.5, 0, Math.PI * 2);
+        ctx.fillStyle = C_HL;
+        ctx.fill();
+        ctx.restore();
+      };
+      drawHighlight(CX - eyeOffX + gx, eyeY + gy);
+      drawHighlight(CX + eyeOffX + gx, eyeY + gy);
+    }
+
+    // ── mouth (resting neutral: thin soft arc) ──
+    const mouthY  = CY + radius * 0.22;
+    const mouthW  = radius * 0.32;
+    const mouthCY = mouthY + radius * 0.04;  // slight upward curve → gentle smile
+
+    ctx.beginPath();
+    ctx.moveTo(CX - mouthW, mouthY);
+    ctx.quadraticCurveTo(CX, mouthCY, CX + mouthW, mouthY);
+    ctx.strokeStyle = 'rgba(27,22,19,0.72)';
+    ctx.lineWidth   = Math.max(1.5, radius * 0.025);
+    ctx.lineCap     = 'round';
+    ctx.stroke();
+
+    rafId = requestAnimationFrame(draw);
+  }
+
+  scheduleDraw();
+})();
+
+// ── Scroll-reveal via IntersectionObserver ──
+(function () {
+  const hero = document.querySelector('.hero');
+
+  const io = new IntersectionObserver(
+    (entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          io.unobserve(entry.target); // fire once
+        }
+      });
+    },
+    { threshold: 0.12 }
+  );
+
+  document.querySelectorAll('[data-reveal]').forEach((el) => {
+    // Hero elements are in the initial viewport — trigger them with a
+    // tiny rAF delay so the page has painted before they animate in.
+    if (hero && hero.contains(el)) {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => el.classList.add('visible'));
+      });
+    } else {
+      io.observe(el);
+    }
+  });
+})();
+</script>
+
+</body>
+</html>

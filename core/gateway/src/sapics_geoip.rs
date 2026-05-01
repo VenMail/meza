@@ -69,10 +69,7 @@ pub enum SapicsLoadError {
 impl SapicsGeoIp {
     /// Load both IPv4 and IPv6 CSVs. Either path may be `None`, in
     /// which case lookups for that family return `None`.
-    pub fn load(
-        ipv4_csv: Option<&Path>,
-        ipv6_csv: Option<&Path>,
-    ) -> Result<Self, SapicsLoadError> {
+    pub fn load(ipv4_csv: Option<&Path>, ipv6_csv: Option<&Path>) -> Result<Self, SapicsLoadError> {
         let v4 = match ipv4_csv {
             Some(p) => parse_v4(&fs::read_to_string(p)?)?,
             None => Vec::new(),
@@ -115,7 +112,10 @@ impl GeoIp for SapicsGeoIp {
             }
         };
         let country = std::str::from_utf8(&cc).ok().map(str::to_owned);
-        Some(GeoLookup { country, city: None })
+        Some(GeoLookup {
+            country,
+            city: None,
+        })
     }
 }
 
@@ -200,7 +200,13 @@ fn cc_bytes(s: &str) -> Result<[u8; 2], SapicsLoadError> {
             reason: format!("country code must be 2 chars: {s:?}"),
         });
     }
-    let upper = |b: u8| -> u8 { if b.is_ascii_lowercase() { b - 32 } else { b } };
+    let upper = |b: u8| -> u8 {
+        if b.is_ascii_lowercase() {
+            b - 32
+        } else {
+            b
+        }
+    };
     Ok([upper(bytes[0]), upper(bytes[1])])
 }
 
@@ -213,7 +219,11 @@ fn find_cc_v4(table: &[V4Range], ip: u32) -> Option<[u8; 2]> {
         Err(i) => i - 1,
     };
     let r = &table[idx];
-    if ip <= r.end { Some(r.cc) } else { None }
+    if ip <= r.end {
+        Some(r.cc)
+    } else {
+        None
+    }
 }
 
 fn find_cc_v6(table: &[V6Range], ip: u128) -> Option<[u8; 2]> {
@@ -223,7 +233,11 @@ fn find_cc_v6(table: &[V6Range], ip: u128) -> Option<[u8; 2]> {
         Err(i) => i - 1,
     };
     let r = &table[idx];
-    if ip <= r.end { Some(r.cc) } else { None }
+    if ip <= r.end {
+        Some(r.cc)
+    } else {
+        None
+    }
 }
 
 fn v4_in_v6(v: &Ipv6Addr) -> Option<Ipv4Addr> {
@@ -231,7 +245,9 @@ fn v4_in_v6(v: &Ipv6Addr) -> Option<Ipv4Addr> {
     // ::ffff:0:0/96 — IPv4-mapped IPv6.
     if s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[4] == 0 && s[5] == 0xffff {
         let octets = v.octets();
-        return Some(Ipv4Addr::new(octets[12], octets[13], octets[14], octets[15]));
+        return Some(Ipv4Addr::new(
+            octets[12], octets[13], octets[14], octets[15],
+        ));
     }
     None
 }

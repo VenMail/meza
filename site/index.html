@@ -1,0 +1,482 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mezaam — There's someone waiting on your screen.</title>
+  <meta name="description" content="Meet Meza. She breathes on your screen, reads your inbox while you sleep, and wakes you with exactly what matters — the people who wrote, the moments that need you." />
+  <meta name="theme-color" content="#0B0705" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..700&family=Inter:wght@300..600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/styles.css" />
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+
+<header class="nav">
+  <a href="#" class="brand">
+    <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+      <defs>
+        <linearGradient id="brand-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#FF7B6B"/>
+          <stop offset="55%" stop-color="#FF8A3D"/>
+          <stop offset="100%" stop-color="#FFC94D"/>
+        </linearGradient>
+      </defs>
+      <path d="M20 3 C 28 3, 36 10, 36 19 C 37 28, 30 37, 20 37 C 11 37, 3 30, 3 21 C 3 11, 11 3, 20 3 Z" fill="url(#brand-grad)" />
+      <ellipse cx="15" cy="19" rx="1.6" ry="2.6" fill="#1B1613" opacity="0.88"/>
+      <ellipse cx="25" cy="19" rx="1.6" ry="2.6" fill="#1B1613" opacity="0.88"/>
+    </svg>
+    <span>Mezaam</span>
+  </a>
+  <nav class="nav-links">
+    <a href="#morning">Morning</a>
+    <a href="#knows">Knows you</a>
+    <a href="#privacy">Privacy</a>
+    <a href="#download">Download</a>
+  </nav>
+</header>
+
+<main>
+
+<!-- ───────── Hero — Meza introduces herself ───────── -->
+
+<section class="hero">
+  <div class="hero-copy reveal">
+    <div class="meza-speech-tag">
+      <svg class="speech-meza" viewBox="0 0 36 36" aria-hidden="true">
+        <defs><linearGradient id="sm-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF7B6B"/><stop offset="55%" stop-color="#FF8A3D"/><stop offset="100%" stop-color="#FFC94D"/></linearGradient></defs>
+        <path d="M18 3 C 25 3, 32 9, 32 17 C 33 25, 27 33, 18 33 C 10 33, 3 27, 3 19 C 3 10, 10 3, 18 3 Z" fill="url(#sm-g)"/>
+        <ellipse class="sm-eye sm-eye-l" cx="13" cy="17" rx="1.4" ry="2.3" fill="#1B1613" opacity="0.88"/>
+        <ellipse class="sm-eye sm-eye-r" cx="23" cy="17" rx="1.4" ry="2.3" fill="#1B1613" opacity="0.88"/>
+      </svg>
+      <span>Meza, your inbox companion</span>
+    </div>
+    <h1>There's someone<br>waiting on your screen.</h1>
+    <p class="lede">
+      She breathes. She listens. While you slept, she read every message —<br>
+      moving aside the noise, surfacing the people who matter.<br>
+      In the morning: a warm voice, three gentle cards, and the feeling of being caught up.
+    </p>
+    <div class="cta-row">
+      <a class="btn primary" href="#download">Download free</a>
+      <a class="btn ghost" href="#morning">See how I work</a>
+    </div>
+    <p class="sub-lede">Connects to Gmail, Outlook, Venmail — whatever you use. Your tokens stay on your device.</p>
+  </div>
+
+  <div class="hero-visual" aria-hidden="true">
+    <svg viewBox="0 0 360 360" class="hero-meza">
+      <defs>
+        <radialGradient id="glow" cx="50%" cy="50%" r="60%">
+          <stop offset="0%"  stop-color="#FF8A3D" stop-opacity="0.55"/>
+          <stop offset="70%" stop-color="#FF8A3D" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%"  stop-color="#FF7B6B"/>
+          <stop offset="55%" stop-color="#FF8A3D"/>
+          <stop offset="100%" stop-color="#FFC94D"/>
+        </linearGradient>
+        <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="0.6"/>
+        </filter>
+      </defs>
+      <circle cx="180" cy="180" r="170" fill="url(#glow)" />
+      <path class="meza-body"
+            d="M180 60 C 235 60, 290 110, 290 175 C 292 235, 245 300, 180 300 C 125 300, 70 250, 70 185 C 70 115, 125 60, 180 60 Z"
+            fill="url(#body)" filter="url(#soft)" />
+      <ellipse class="eye eye-l" cx="148" cy="178" rx="7" ry="14" fill="#1B1613" opacity="0.88"/>
+      <ellipse class="eye eye-r" cx="212" cy="178" rx="7" ry="14" fill="#1B1613" opacity="0.88"/>
+    </svg>
+    <div class="hero-caption">— idle, waiting for your morning</div>
+  </div>
+</section>
+
+<!-- ───────── Morning briefing story ───────── -->
+
+<section id="morning" class="story-section reveal">
+  <div class="meza-divider" aria-hidden="true">
+    <svg class="divider-meza" viewBox="0 0 56 56">
+      <defs><linearGradient id="dm-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF7B6B"/><stop offset="55%" stop-color="#FF8A3D"/><stop offset="100%" stop-color="#FFC94D"/></linearGradient></defs>
+      <path d="M28 4 C 39 4, 50 13, 50 25 C 51 37, 42 51, 28 51 C 16 51, 5 42, 5 30 C 5 16, 16 4, 28 4 Z" fill="url(#dm-g)"/>
+      <ellipse class="dm-eye dm-eye-l" cx="21" cy="26" rx="2.2" ry="3.8" fill="#1B1613" opacity="0.88"/>
+      <ellipse class="dm-eye dm-eye-r" cx="35" cy="26" rx="2.2" ry="3.8" fill="#1B1613" opacity="0.88"/>
+    </svg>
+    <div class="divider-line"></div>
+  </div>
+
+  <div class="story-grid">
+    <div class="story-copy">
+      <p class="meza-says">She says —</p>
+      <h2>"I've been here while you slept."</h2>
+      <p>
+        No more drowning in unread counts. No more guilt about the
+        inbox you never cleared. Meza moves through your mail while
+        you rest — separating life's signal from its noise.
+      </p>
+      <p>
+        In the morning, she greets you. A voice briefing in two minutes,
+        or three gentle cards you can swipe through in silence.
+        However you wake, she's ready.
+      </p>
+    </div>
+    <div class="story-visual">
+      <div class="card-stack">
+        <div class="mock-card card-back-2"></div>
+        <div class="mock-card card-back-1"></div>
+        <div class="mock-card card-front">
+          <div class="card-header">
+            <svg class="card-meza" viewBox="0 0 36 36" aria-hidden="true">
+              <defs><linearGradient id="cm-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF7B6B"/><stop offset="55%" stop-color="#FF8A3D"/><stop offset="100%" stop-color="#FFC94D"/></linearGradient></defs>
+              <path d="M18 2 C 25 2, 32 8, 32 16 C 33 24, 27 32, 18 32 C 10 32, 3 26, 3 18 C 3 9, 10 2, 18 2 Z" fill="url(#cm-g)"/>
+              <ellipse cx="13" cy="16" rx="1.4" ry="2.3" fill="#1B1613" opacity="0.88"/>
+              <ellipse cx="23" cy="16" rx="1.4" ry="2.3" fill="#1B1613" opacity="0.88"/>
+            </svg>
+            <span class="card-label">Personal</span>
+          </div>
+          <div class="card-headline">Mom wrote. Ben's waiting.</div>
+          <div class="card-body-text">Your mom sent a quick note from the garden. Ben asked about Saturday — still no reply from you.</div>
+          <div class="card-prompts">
+            <span class="prompt-chip">What did Mom say?</span>
+            <span class="prompt-chip">Reply to Ben?</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────── Knows who matters ───────── -->
+
+<section id="knows" class="story-section reveal">
+  <div class="meza-divider" aria-hidden="true">
+    <svg class="divider-meza" viewBox="0 0 56 56">
+      <defs><linearGradient id="dm-g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#6FB091"/><stop offset="100%" stop-color="#6FB091" stop-opacity="0.7"/></linearGradient></defs>
+      <path d="M28 4 C 39 4, 50 13, 50 25 C 51 37, 42 51, 28 51 C 16 51, 5 42, 5 30 C 5 16, 16 4, 28 4 Z" fill="url(#dm-g2)"/>
+      <ellipse class="dm-eye dm-eye-l" cx="21" cy="26" rx="2.2" ry="3.8" fill="#1B1613" opacity="0.88"/>
+      <ellipse class="dm-eye dm-eye-r" cx="35" cy="26" rx="2.2" ry="3.8" fill="#1B1613" opacity="0.88"/>
+    </svg>
+    <div class="divider-line"></div>
+  </div>
+
+  <div class="story-grid reverse">
+    <div class="story-copy">
+      <p class="meza-says">She learns —</p>
+      <h2>"Your friend is not a newsletter."</h2>
+      <p>
+        Meza understands relationships, not just receipts. She sees who
+        you write back to quickly, who waits too long, who you've been
+        meaning to reach. She never confuses a loved one's voice with
+        automated noise.
+      </p>
+      <p>
+        Your people surface first. Always. The learning happens on your
+        device — your patterns, your priorities, yours alone.
+      </p>
+    </div>
+    <div class="story-visual">
+      <div class="inbox-preview">
+        <div class="inbox-row loved">
+          <div class="inbox-dot"></div>
+          <div class="inbox-info">
+            <span class="inbox-from">Mom</span>
+            <span class="inbox-snippet">"quick hello before bed — garden photo attached"</span>
+          </div>
+          <div class="inbox-badge loved-badge">reply waiting</div>
+        </div>
+        <div class="inbox-row personal">
+          <div class="inbox-dot personal-dot"></div>
+          <div class="inbox-info">
+            <span class="inbox-from">Ben</span>
+            <span class="inbox-snippet">"ride Saturday?"</span>
+          </div>
+          <div class="inbox-badge">personal</div>
+        </div>
+        <div class="inbox-row muted">
+          <div class="inbox-dot muted-dot"></div>
+          <div class="inbox-info">
+            <span class="inbox-from">Amazon</span>
+            <span class="inbox-snippet">Your order has shipped</span>
+          </div>
+          <div class="inbox-badge muted-badge">quiet</div>
+        </div>
+        <div class="inbox-row muted">
+          <div class="inbox-dot muted-dot"></div>
+          <div class="inbox-info">
+            <span class="inbox-from">Stripe</span>
+            <span class="inbox-snippet">Monthly summary</span>
+          </div>
+          <div class="inbox-badge muted-badge">quiet</div>
+        </div>
+        <div class="inbox-row muted">
+          <div class="inbox-dot muted-dot"></div>
+          <div class="inbox-info">
+            <span class="inbox-from">Newsletter</span>
+            <span class="inbox-snippet">This week in tech</span>
+          </div>
+          <div class="inbox-badge muted-badge">later</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────── Ask anything ───────── -->
+
+<section class="story-section reveal">
+  <div class="meza-divider" aria-hidden="true">
+    <svg class="divider-meza" viewBox="0 0 56 56">
+      <defs><linearGradient id="dm-g3" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFC94D"/><stop offset="100%" stop-color="#FF8A3D"/></linearGradient></defs>
+      <path d="M28 4 C 39 4, 50 13, 50 25 C 51 37, 42 51, 28 51 C 16 51, 5 42, 5 30 C 5 16, 16 4, 28 4 Z" fill="url(#dm-g3)"/>
+      <ellipse class="dm-eye dm-eye-l" cx="21" cy="26" rx="2.2" ry="3.8" fill="#1B1613" opacity="0.88"/>
+      <ellipse class="dm-eye dm-eye-r" cx="35" cy="26" rx="2.2" ry="3.8" fill="#1B1613" opacity="0.88"/>
+    </svg>
+    <div class="divider-line"></div>
+  </div>
+
+  <div class="story-grid">
+    <div class="story-copy">
+      <p class="meza-says">Ask her —</p>
+      <h2>"What was that thing Sarah mentioned?"</h2>
+      <p>
+        Talk to Meza like a friend who was there. She remembers context,
+        not just keywords — the trip you planned together, the project
+        you discussed, the thread you never finished. Ask naturally.
+        She understands.
+      </p>
+      <p>Underground with no signal? She keeps your last thousand messages close.</p>
+    </div>
+    <div class="story-visual">
+      <div class="search-demo">
+        <div class="search-input-mock">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="6.5" cy="6.5" r="5" stroke="#9A8F82" stroke-width="1.4"/>
+            <path d="M10 10 L13.5 13.5" stroke="#9A8F82" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+          <span class="search-text">flights with Mira last march</span>
+          <span class="cursor-blink">|</span>
+        </div>
+        <div class="search-result">
+          <span class="result-from">Mira · Mar 14</span>
+          <span class="result-snip">"booked — redirecting you the QR"</span>
+        </div>
+        <div class="search-result dim">
+          <span class="result-from">Expedia · Mar 12</span>
+          <span class="result-snip">itinerary Lagos → Lisbon</span>
+        </div>
+        <div class="search-offline-tag">
+          <span class="offline-dot"></span> offline · from your cache
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────── Two voices ───────── -->
+
+<section class="story-section voices-section reveal">
+  <div class="voices-inner">
+    <p class="meza-says center">I sound like —</p>
+    <h2 class="center">Whoever you want to wake up to.</h2>
+    <p class="voices-sub center">Pick warmer or cooler at first run. Change any time. No gender labels. Just temperatures.</p>
+    <div class="voice-pair">
+      <div class="voice-card" data-voice="warmer">
+        <svg class="voice-orb-svg" viewBox="0 0 80 80" aria-hidden="true">
+          <defs><linearGradient id="vA" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#FF7B6B"/><stop offset="55%" stop-color="#FF8A3D"/><stop offset="100%" stop-color="#FFC94D"/></linearGradient></defs>
+          <path class="v-body" d="M40 8 C 56 8, 70 20, 70 36 C 71 52, 58 68, 40 68 C 24 68, 8 55, 8 39 C 8 21, 24 8, 40 8 Z" fill="url(#vA)"/>
+          <ellipse class="v-eye v-eye-l" cx="29" cy="36" rx="3" ry="5.5" fill="#1B1613" opacity="0.88"/>
+          <ellipse class="v-eye v-eye-r" cx="51" cy="36" rx="3" ry="5.5" fill="#1B1613" opacity="0.88"/>
+        </svg>
+        <strong>Warmer</strong>
+        <p>Dawn coral. Amber ember. Soft gold.</p>
+      </div>
+      <div class="voice-card" data-voice="cooler">
+        <svg class="voice-orb-svg" viewBox="0 0 80 80" aria-hidden="true">
+          <defs><linearGradient id="vB" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#6B5B95"/><stop offset="55%" stop-color="#B8B3C7"/><stop offset="100%" stop-color="#8B6B8B"/></linearGradient></defs>
+          <path class="v-body" d="M40 8 C 56 8, 70 20, 70 36 C 71 52, 58 68, 40 68 C 24 68, 8 55, 8 39 C 8 21, 24 8, 40 8 Z" fill="url(#vB)"/>
+          <ellipse class="v-eye v-eye-l" cx="29" cy="36" rx="3" ry="5.5" fill="#1B1613" opacity="0.88"/>
+          <ellipse class="v-eye v-eye-r" cx="51" cy="36" rx="3" ry="5.5" fill="#1B1613" opacity="0.88"/>
+        </svg>
+        <strong>Cooler</strong>
+        <p>Moonlit indigo. Muted silver. Deep plum.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ───────── Privacy ───────── -->
+
+<section id="privacy" class="story-section privacy-section reveal">
+  <div class="meza-divider" aria-hidden="true">
+    <svg class="divider-meza" viewBox="0 0 56 56">
+      <defs><linearGradient id="dm-g4" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#6B5B95"/><stop offset="100%" stop-color="#B8B3C7"/></linearGradient></defs>
+      <path d="M28 4 C 39 4, 50 13, 50 25 C 51 37, 42 51, 28 51 C 16 51, 5 42, 5 30 C 5 16, 16 4, 28 4 Z" fill="url(#dm-g4)"/>
+      <ellipse class="dm-eye dm-eye-l" cx="21" cy="26" rx="2.2" ry="3.8" fill="#1B1613" opacity="0.88"/>
+      <ellipse class="dm-eye dm-eye-r" cx="35" cy="26" rx="2.2" ry="3.8" fill="#1B1613" opacity="0.88"/>
+    </svg>
+    <div class="divider-line"></div>
+  </div>
+  <p class="meza-says center">She promises —</p>
+  <h2 class="center">What's yours stays yours.</h2>
+  <div class="privacy-cards">
+    <div class="p-card">
+      <div class="p-icon">🔒</div>
+      <h3>On your phone</h3>
+      <p>Triage, search, cache — all in encrypted SQLite on your device. I help with the thinking; I'm not your storage.</p>
+    </div>
+    <div class="p-card">
+      <div class="p-icon">👁</div>
+      <h3>Green means listening</h3>
+      <p>A small dot is always visible when I'm active. Green = listening. Amber = thinking. Never hidden.</p>
+    </div>
+    <div class="p-card">
+      <div class="p-icon">📤</div>
+      <h3>Export or leave</h3>
+      <p>One tap exports everything. One tap deletes everything. No dark patterns, no hostage data.</p>
+    </div>
+    <div class="p-card">
+      <div class="p-icon">🔑</div>
+      <h3>Your keys stay put</h3>
+      <p>Gmail token lives on your device. Google's client secret never does. PKCE throughout.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────── Download ───────── -->
+
+<section id="download" class="download-section reveal">
+  <div class="download-meza" aria-hidden="true">
+    <svg viewBox="0 0 120 120" class="dl-meza-svg">
+      <defs>
+        <radialGradient id="dl-glow" cx="50%" cy="50%" r="50%">
+          <stop offset="0%"  stop-color="#FF8A3D" stop-opacity="0.4"/>
+          <stop offset="100%" stop-color="#FF8A3D" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="dl-body" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%"  stop-color="#FF7B6B"/>
+          <stop offset="55%" stop-color="#FF8A3D"/>
+          <stop offset="100%" stop-color="#FFC94D"/>
+        </linearGradient>
+      </defs>
+      <circle cx="60" cy="60" r="58" fill="url(#dl-glow)"/>
+      <path class="dl-body"
+            d="M60 18 C 80 18, 98 33, 98 52 C 99 71, 82 90, 60 90 C 40 90, 22 73, 22 54 C 22 33, 40 18, 60 18 Z"
+            fill="url(#dl-body)"/>
+      <ellipse class="dl-eye dl-eye-l" cx="48" cy="52" rx="3" ry="5.5" fill="#1B1613" opacity="0.88"/>
+      <ellipse class="dl-eye dl-eye-r" cx="72" cy="52" rx="3" ry="5.5" fill="#1B1613" opacity="0.88"/>
+    </svg>
+  </div>
+  <p class="meza-says center">Meet me —</p>
+  <h2 class="center">Ready when you are.</h2>
+  <p class="download-sub center">Android and Windows now. iOS coming.</p>
+  <div class="download-row">
+    <a class="btn primary big" href="/download/mezaam-v0.4.0.apk" download>
+      <span class="btn-title">Android APK</span>
+      <span class="btn-sub">v0.4.0 · Allow unknown sources · installs directly</span>
+    </a>
+    <a class="btn primary big" href="/download/mezaam-windows.zip" download>
+      <span class="btn-title">Windows</span>
+      <span class="btn-sub">Unzip and run · SmartScreen "More info" → Run</span>
+    </a>
+  </div>
+  <p class="legal-note">
+    By installing you agree to the
+    <a href="/legal/privacy.html">privacy note</a> and
+    <a href="/legal/terms.html">terms</a>.
+  </p>
+</section>
+
+<!-- ───────── Footer ───────── -->
+
+<footer>
+  <div class="foot-row">
+    <span>© 2026 Mezaam</span>
+    <a href="/legal/privacy.html">Privacy</a>
+    <a href="/legal/terms.html">Terms</a>
+    <a href="mailto:hello@brainpad.me">hello@brainpad.me</a>
+  </div>
+</footer>
+
+</main>
+
+<script>
+// ── Scroll-reveal ─────────────────────────────────────────────
+const revealObserver = new IntersectionObserver((entries) => {
+  entries.forEach(e => {
+    if (e.isIntersecting) {
+      e.target.classList.add('revealed');
+      revealObserver.unobserve(e.target);
+    }
+  });
+}, { threshold: 0.12 });
+
+document.querySelectorAll('.reveal').forEach(el => revealObserver.observe(el));
+
+// ── Voice card hover — eyes widen ─────────────────────────────
+document.querySelectorAll('.voice-card').forEach(card => {
+  card.addEventListener('mouseenter', () => {
+    card.querySelectorAll('.v-eye').forEach(e => {
+      e.style.transform = 'scaleY(1.25)';
+    });
+  });
+  card.addEventListener('mouseleave', () => {
+    card.querySelectorAll('.v-eye').forEach(e => {
+      e.style.transform = '';
+    });
+  });
+});
+
+// ── Inbox preview hover — top item pulses on hover ────────────
+document.querySelectorAll('.inbox-row.loved').forEach(row => {
+  row.addEventListener('mouseenter', () => row.classList.add('pulse'));
+  row.addEventListener('mouseleave', () => row.classList.remove('pulse'));
+});
+
+// ── Card stack tilt on hover ──────────────────────────────────
+const cardFront = document.querySelector('.card-front');
+if (cardFront) {
+  cardFront.addEventListener('mousemove', (e) => {
+    const rect = cardFront.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width - 0.5;
+    const y = (e.clientY - rect.top)  / rect.height - 0.5;
+    cardFront.style.transform = `perspective(600px) rotateY(${x * 6}deg) rotateX(${-y * 4}deg) translateY(-4px)`;
+  });
+  cardFront.addEventListener('mouseleave', () => {
+    cardFront.style.transform = '';
+  });
+}
+
+// ── Divider Meza — blink on hover ────────────────────────────
+document.querySelectorAll('.meza-divider').forEach(div => {
+  const meza = div.querySelector('.divider-meza');
+  if (!meza) return;
+  div.addEventListener('mouseenter', () => {
+    meza.querySelectorAll('.dm-eye').forEach(e => {
+      e.animate([
+        { transform: 'scaleY(1)' },
+        { transform: 'scaleY(0.08)' },
+        { transform: 'scaleY(1)' },
+      ], { duration: 180, easing: 'ease-in-out' });
+    });
+  });
+});
+
+// ── Download Meza — happy wiggle ──────────────────────────────
+const dlBtn = document.querySelector('.download-section .btn.primary');
+const dlMeza = document.querySelector('.dl-body');
+if (dlBtn && dlMeza) {
+  dlBtn.addEventListener('mouseenter', () => {
+    dlMeza.animate([
+      { transform: 'rotate(0deg)' },
+      { transform: 'rotate(-4deg)' },
+      { transform: 'rotate(4deg)' },
+      { transform: 'rotate(-3deg)' },
+      { transform: 'rotate(0deg)' },
+    ], { duration: 360, easing: 'ease-in-out' });
+  });
+}
+</script>
+
+</body>
+</html>

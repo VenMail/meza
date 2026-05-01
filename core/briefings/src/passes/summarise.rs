@@ -26,26 +26,31 @@ pub async fn run_pass2_docs(
     let summaries: Vec<String> = results.into_iter().flatten().collect();
 
     if summaries.is_empty() {
-        return Err(BriefingsError::Parse("pass2: no doc summaries produced".into()));
+        return Err(BriefingsError::Parse(
+            "pass2: no doc summaries produced".into(),
+        ));
     }
     Ok(summaries)
 }
 
-async fn summarise_doc(
-    llm: &dyn LlmProvider,
-    filename: &str,
-    text: &str,
-) -> Option<String> {
+async fn summarise_doc(llm: &dyn LlmProvider, filename: &str, text: &str) -> Option<String> {
     let user = format!(
         "Document: {filename}\n\n{text}\n\nSummarise in 4-6 dense sentences. Extract: key decisions, figures, dates, action items, people. If proposal/contract: what is asked + the number + deadline. If report/deck: headline finding + supporting numbers. No fluff. No transitions. Just facts."
     );
     let messages = [
-        ChatMessage { role: Role::System, content: DOC_SYSTEM.to_owned() },
-        ChatMessage { role: Role::User,   content: user },
+        ChatMessage {
+            role: Role::System,
+            content: DOC_SYSTEM.to_owned(),
+        },
+        ChatMessage {
+            role: Role::User,
+            content: user,
+        },
     ];
-    llm.complete(&messages).await.ok().map(|r| {
-        format!("[Document: {}]\n{}", filename, r.text.trim())
-    })
+    llm.complete(&messages)
+        .await
+        .ok()
+        .map(|r| format!("[Document: {}]\n{}", filename, r.text.trim()))
 }
 
 const DOC_SYSTEM: &str =
@@ -98,8 +103,14 @@ async fn summarise_links_batch(
     }
 
     let messages = [
-        ChatMessage { role: Role::System, content: LINK_SYSTEM.to_owned() },
-        ChatMessage { role: Role::User,   content: user },
+        ChatMessage {
+            role: Role::System,
+            content: LINK_SYSTEM.to_owned(),
+        },
+        ChatMessage {
+            role: Role::User,
+            content: user,
+        },
     ];
     let resp = llm.complete(&messages).await?;
     let text = resp.text.trim();
@@ -124,8 +135,10 @@ async fn summarise_links_batch(
 
 fn parse_url_map(raw: &str) -> Option<std::collections::HashMap<String, String>> {
     let trimmed = raw
-        .strip_prefix("```json").unwrap_or(raw)
-        .strip_prefix("```").unwrap_or(raw)
+        .strip_prefix("```json")
+        .unwrap_or(raw)
+        .strip_prefix("```")
+        .unwrap_or(raw)
         .trim_end_matches("```")
         .trim();
     let start = trimmed.find('{')?;

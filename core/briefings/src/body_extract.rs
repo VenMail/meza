@@ -101,10 +101,7 @@ fn decode_body_data(data: &Value) -> Option<String> {
 
 /// Collect `AttachmentRef` entries from a full Gmail message.
 /// Called alongside `extract_body` so we discover attachments in one pass.
-pub fn collect_attachments(
-    msg: &Value,
-    out: &mut Vec<crate::types::AttachmentRef>,
-) {
+pub fn collect_attachments(msg: &Value, out: &mut Vec<crate::types::AttachmentRef>) {
     let message_id = msg["id"].as_str().unwrap_or("").to_owned();
     collect_attachments_from_part(&msg["payload"], &message_id, out);
 }

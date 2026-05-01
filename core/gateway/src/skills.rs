@@ -18,11 +18,7 @@
 //! task that drains that user's queue. A [`RunnerRegistry`] tracks
 //! live workers so repeat invocations don't fan out multiple drainers.
 
-use std::{
-    collections::HashMap,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use mezaam_skills::{
@@ -171,9 +167,7 @@ pub struct SkillsListResponse {
     pub skills: Vec<SkillManifest>,
 }
 
-pub async fn handle_list(
-    State(state): State<SkillsState>,
-) -> Json<SkillsListResponse> {
+pub async fn handle_list(State(state): State<SkillsState>) -> Json<SkillsListResponse> {
     Json(SkillsListResponse {
         skills: state.registry.manifests(),
     })
@@ -248,7 +242,9 @@ pub async fn handle_invoke(
         )
         .await;
 
-    Ok(Json(InvokeResponse { job: SkillJobView::from(job) }))
+    Ok(Json(InvokeResponse {
+        job: SkillJobView::from(job),
+    }))
 }
 
 // ── POST /v1/skills/jobs/get ─────────────────────────────────────────────────
@@ -275,7 +271,9 @@ pub async fn handle_job_get(
         .get(&req.job_id)
         .await?
         .ok_or_else(|| SkillsHttpError::NotFound(req.job_id.clone()))?;
-    Ok(Json(JobGetResponse { job: SkillJobView::from(job) }))
+    Ok(Json(JobGetResponse {
+        job: SkillJobView::from(job),
+    }))
 }
 
 // ── POST /v1/skills/jobs/recent ──────────────────────────────────────────────
@@ -335,13 +333,12 @@ pub async fn handle_job_approve(
     // input_json under the `answers` key so the skill sees them when
     // the runner picks the job back up.
     if let Some(answers) = req.answers.as_ref() {
-        let row: Option<(String,)> = sqlx::query_as(
-            "SELECT input_json FROM skill_job WHERE id = ?",
-        )
-        .bind(&req.job_id)
-        .fetch_optional(&tenant.pool)
-        .await
-        .map_err(mezaam_store::StoreError::from)?;
+        let row: Option<(String,)> =
+            sqlx::query_as("SELECT input_json FROM skill_job WHERE id = ?")
+                .bind(&req.job_id)
+                .fetch_optional(&tenant.pool)
+                .await
+                .map_err(mezaam_store::StoreError::from)?;
         if let Some((current,)) = row {
             let mut v: Value = serde_json::from_str(&current).unwrap_or(Value::Null);
             if let Some(obj) = v.as_object_mut() {
@@ -349,8 +346,7 @@ pub async fn handle_job_approve(
             } else {
                 v = serde_json::json!({"answers": answers});
             }
-            let new_input =
-                serde_json::to_string(&v).unwrap_or_else(|_| current.clone());
+            let new_input = serde_json::to_string(&v).unwrap_or_else(|_| current.clone());
             sqlx::query("UPDATE skill_job SET input_json = ? WHERE id = ?")
                 .bind(&new_input)
                 .bind(&req.job_id)

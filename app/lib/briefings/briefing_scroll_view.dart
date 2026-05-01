@@ -21,6 +21,7 @@ import '../mail/mail_store.dart';
 import 'briefing_deck.dart' show AskAboutCardCallback;
 import 'briefing_model.dart';
 import 'email_detail_view.dart';
+import 'email_exploration_view.dart';
 
 class BriefingScrollView extends ConsumerStatefulWidget {
   const BriefingScrollView({
@@ -171,20 +172,9 @@ class _ScrollCard extends ConsumerWidget {
     if (store == null) return;
     final envelopes = await store.findByIds(card.citedEmailIds);
     if (!context.mounted || envelopes.isEmpty) return;
-    if (envelopes.length == 1) {
-      Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => EmailDetailView(envelope: envelopes.first, card: card),
-      ));
-      return;
-    }
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: MezaColors.surfaceRaised,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (_) => _ScrollCitedList(envelopes: envelopes, card: card),
-    );
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => EmailExplorationView(card: card, envelopes: envelopes),
+    ));
   }
 }
 
@@ -229,6 +219,7 @@ class _ExploreButton extends StatelessWidget {
   }
 }
 
+// ignore: unused_element
 class _ScrollCitedList extends StatelessWidget {
   const _ScrollCitedList({required this.envelopes, required this.card});
   final List<MessageEnvelope> envelopes;

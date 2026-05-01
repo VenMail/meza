@@ -109,13 +109,13 @@ pub struct RecoContext<'a> {
     pub sender_tier: SenderTier,
     pub subject: &'a str,
     pub snippet: &'a str,
-    pub urgency: &'a str,                  // from Pass 1: "high" | "normal" | "low"
+    pub urgency: &'a str, // from Pass 1: "high" | "normal" | "low"
     pub action_needed: bool,
     pub is_bulk: bool,
     pub has_unsubscribe_url: bool,
-    pub thread_has_open_ask: bool,         // from memory.md
-    pub responder_count: u32,              // 1 = direct, ≥2 = replyAll candidate
-    pub looks_like_meeting: bool,          // pre-classified by atomize intent
+    pub thread_has_open_ask: bool, // from memory.md
+    pub responder_count: u32,      // 1 = direct, ≥2 = replyAll candidate
+    pub looks_like_meeting: bool,  // pre-classified by atomize intent
     /// When the source mail attached a parsed `.ics`, the engine
     /// upgrades from ProposeTime to AcceptMeeting and pipes the event
     /// straight through to the client so the RSVP can fire without a
@@ -208,7 +208,9 @@ fn archive_action(ctx: &RecoContext<'_>, reason: &str) -> RecommendedAction {
 }
 
 fn meeting_action(ctx: &RecoContext<'_>) -> RecommendedAction {
-    let voice = ctx.sender_voice_tag.unwrap_or_else(|| local_part(ctx.sender_address));
+    let voice = ctx
+        .sender_voice_tag
+        .unwrap_or_else(|| local_part(ctx.sender_address));
     // When the source mail carried a parsed `.ics`, prefer Accept and
     // attach the payload so the client can RSVP straight to the
     // existing event. Without an `.ics` we fall back to ProposeTime,
@@ -256,15 +258,15 @@ fn meeting_action(ctx: &RecoContext<'_>) -> RecommendedAction {
 }
 
 fn reply_action(ctx: &RecoContext<'_>) -> RecommendedAction {
-    let voice = ctx.sender_voice_tag.unwrap_or_else(|| local_part(ctx.sender_address));
+    let voice = ctx
+        .sender_voice_tag
+        .unwrap_or_else(|| local_part(ctx.sender_address));
     let kind = if ctx.responder_count >= 3 {
         RecommendedActionKind::ReplyAll
     } else {
         RecommendedActionKind::Reply
     };
-    let confidence = if matches!(ctx.sender_tier, SenderTier::Close)
-        && ctx.thread_has_open_ask
-    {
+    let confidence = if matches!(ctx.sender_tier, SenderTier::Close) && ctx.thread_has_open_ask {
         Confidence::High
     } else if matches!(ctx.sender_tier, SenderTier::Close | SenderTier::Peer) {
         Confidence::Medium
@@ -275,7 +277,7 @@ fn reply_action(ctx: &RecoContext<'_>) -> RecommendedAction {
         kind,
         verb_label: match kind {
             RecommendedActionKind::ReplyAll => format!("Reply all — including {voice}"),
-            _                               => format!("Reply to {voice}"),
+            _ => format!("Reply to {voice}"),
         },
         body_draft: Some(default_reply_body(voice)),
         rationale: rationale_for_reply(ctx),
@@ -310,9 +312,7 @@ fn rationale_for_reply(ctx: &RecoContext<'_>) -> String {
         (SenderTier::Close, false) => {
             "Close contact flagged action-needed by Pass 1 triage.".into()
         }
-        (SenderTier::Peer, true) => {
-            "Peer with an open ask still pending on you.".into()
-        }
+        (SenderTier::Peer, true) => "Peer with an open ask still pending on you.".into(),
         _ => "Tracked contact with an action-needed signal.".into(),
     }
 }
@@ -335,7 +335,11 @@ fn short_date_label(unix: i64) -> String {
     // Reduced civil-from-days routine — we only need month + day for
     // the "See you on Apr 25" body, never the year.
     let z = unix.div_euclid(86_400) + 719_468;
-    let era = if z >= 0 { z / 146_097 } else { (z - 146_096) / 146_097 };
+    let era = if z >= 0 {
+        z / 146_097
+    } else {
+        (z - 146_096) / 146_097
+    };
     let doe = (z - era * 146_097) as u64;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
@@ -404,7 +408,11 @@ mod tests {
         c.looks_like_meeting = true;
         let r = recommend(&c).unwrap();
         assert!(matches!(r.kind, RecommendedActionKind::ProposeTime));
-        assert!(r.body_draft.unwrap().to_ascii_lowercase().contains("tuesday"));
+        assert!(r
+            .body_draft
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("tuesday"));
     }
 
     #[test]

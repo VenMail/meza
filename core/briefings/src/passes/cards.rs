@@ -51,8 +51,14 @@ pub async fn run(
     );
 
     let messages = [
-        ChatMessage { role: Role::System, content: SYSTEM.to_owned() },
-        ChatMessage { role: Role::User,   content: user },
+        ChatMessage {
+            role: Role::System,
+            content: SYSTEM.to_owned(),
+        },
+        ChatMessage {
+            role: Role::User,
+            content: user,
+        },
     ];
 
     let resp = llm.complete(&messages).await?;
@@ -72,7 +78,9 @@ pub fn splice_atom_buckets(
     atoms_by_category: &HashMap<BriefingCategory, Vec<DayBucket>>,
 ) {
     for card in &mut set.cards {
-        let Some(buckets) = atoms_by_category.get(&card.category).cloned() else { continue };
+        let Some(buckets) = atoms_by_category.get(&card.category).cloned() else {
+            continue;
+        };
         if buckets.is_empty() {
             continue;
         }
@@ -172,7 +180,11 @@ fn build_prompt(
             .unwrap_or_default()
             .as_secs() as i64;
         let diff = now - now_unix;
-        if diff < 120 { "right now".into() } else { format!("{now_unix} unix") }
+        if diff < 120 {
+            "right now".into()
+        } else {
+            format!("{now_unix} unix")
+        }
     };
 
     out.push_str(&format!("# Context\nTime: {now_str}\n\n"));
@@ -194,20 +206,30 @@ fn build_prompt(
         out.push('\n');
     }
 
-    push_category(&mut out, "personal",       personal_para, atoms_by_category.get(&BriefingCategory::Personal));
-    push_category(&mut out, "career",         career_para,   atoms_by_category.get(&BriefingCategory::Career));
-    push_category(&mut out, "news_interests", news_para,     atoms_by_category.get(&BriefingCategory::NewsInterests));
+    push_category(
+        &mut out,
+        "personal",
+        personal_para,
+        atoms_by_category.get(&BriefingCategory::Personal),
+    );
+    push_category(
+        &mut out,
+        "career",
+        career_para,
+        atoms_by_category.get(&BriefingCategory::Career),
+    );
+    push_category(
+        &mut out,
+        "news_interests",
+        news_para,
+        atoms_by_category.get(&BriefingCategory::NewsInterests),
+    );
 
     out.push_str("Produce the 3 briefing cards now. JSON only.\n");
     out
 }
 
-fn push_category(
-    out: &mut String,
-    cat: &str,
-    paragraph: &str,
-    buckets: Option<&Vec<DayBucket>>,
-) {
+fn push_category(out: &mut String, cat: &str, paragraph: &str, buckets: Option<&Vec<DayBucket>>) {
     out.push_str(&format!("# {cat}\n\n"));
     if let Some(buckets) = buckets {
         if let Some(newest) = buckets.first() {
@@ -245,9 +267,11 @@ fn render_group_for_prompt(g: &GroupedAtom) -> String {
         Some(n) if !n.is_empty() => format!(" ({})", n.join(", ")),
         _ => String::new(),
     };
-    let geo_part = match g.geo.as_ref().and_then(|gt| {
-        gt.city.clone().or(gt.country.clone())
-    }) {
+    let geo_part = match g
+        .geo
+        .as_ref()
+        .and_then(|gt| gt.city.clone().or(gt.country.clone()))
+    {
         Some(loc) if !loc.is_empty() => format!(" — {loc}"),
         _ => String::new(),
     };
@@ -267,9 +291,8 @@ pub(crate) fn parse_briefing_set(raw: &str, now_unix: i64) -> Result<BriefingSet
     let val: serde_json::Value = match serde_json::from_str(trimmed) {
         Ok(v) => v,
         Err(_) => {
-            let block = extract_json_object(trimmed).ok_or_else(|| {
-                BriefingsError::Parse("pass7: no JSON found".into())
-            })?;
+            let block = extract_json_object(trimmed)
+                .ok_or_else(|| BriefingsError::Parse("pass7: no JSON found".into()))?;
             serde_json::from_str(block)
                 .map_err(|e| BriefingsError::Parse(format!("pass7 parse: {e}")))?
         }
@@ -288,12 +311,12 @@ pub(crate) fn parse_briefing_set(raw: &str, now_unix: i64) -> Result<BriefingSet
     let mut cards: Vec<BriefingCard> = Vec::with_capacity(3);
     for c in cards_raw {
         let category = match c["category"].as_str().unwrap_or("") {
-            "personal"       => BriefingCategory::Personal,
-            "career"         => BriefingCategory::Career,
+            "personal" => BriefingCategory::Personal,
+            "career" => BriefingCategory::Career,
             "news_interests" => BriefingCategory::NewsInterests,
             // Backwards compat
-            "news"           => BriefingCategory::NewsInterests,
-            "relationships"  => BriefingCategory::Personal,
+            "news" => BriefingCategory::NewsInterests,
+            "relationships" => BriefingCategory::Personal,
             other => {
                 tracing::debug!(cat = other, "unknown category in pass7 — skipping");
                 continue;
@@ -314,13 +337,20 @@ pub(crate) fn parse_briefing_set(raw: &str, now_unix: i64) -> Result<BriefingSet
             cited_email_ids: Vec::new(),
             dive_in_prompts: c["dive_in_prompts"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect()
+                })
                 .unwrap_or_default(),
             mood: c["mood"].as_u64().unwrap_or(3).min(6) as u8,
             // Day buckets are populated by the pipeline post-parse (atomize
             // pre-pass owns the deterministic split); never trust the LLM
             // to emit them.
             day_buckets: Vec::new(),
+            // Recommended action is computed by the gateway recommendation
+            // engine and injected after the LLM call; not parsed here.
+            recommended_action: None,
         };
         cards.push(card);
     }
@@ -331,8 +361,8 @@ pub(crate) fn parse_briefing_set(raw: &str, now_unix: i64) -> Result<BriefingSet
 
     // Canonical order: personal → career → news_interests
     cards.sort_by_key(|c| match c.category {
-        BriefingCategory::Personal      => 0u8,
-        BriefingCategory::Career        => 1,
+        BriefingCategory::Personal => 0u8,
+        BriefingCategory::Career => 1,
         BriefingCategory::NewsInterests => 2,
     });
 
@@ -363,9 +393,13 @@ fn extract_json_object(s: &str) -> Option<&str> {
     let mut escape = false;
     for (i, &b) in bytes.iter().enumerate().skip(start) {
         if in_string {
-            if escape { escape = false; }
-            else if b == b'\\' { escape = true; }
-            else if b == b'"' { in_string = false; }
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
             continue;
         }
         match b {
@@ -373,7 +407,9 @@ fn extract_json_object(s: &str) -> Option<&str> {
             b'{' => depth += 1,
             b'}' => {
                 depth -= 1;
-                if depth == 0 { return Some(&s[start..=i]); }
+                if depth == 0 {
+                    return Some(&s[start..=i]);
+                }
             }
             _ => {}
         }
@@ -402,6 +438,7 @@ mod tests {
                     dive_in_prompts: vec![],
                     mood: 3,
                     day_buckets: vec![],
+                    recommended_action: None,
                 },
                 BriefingCard {
                     id: "briefing-career".into(),
@@ -413,12 +450,16 @@ mod tests {
                     dive_in_prompts: vec![],
                     mood: 3,
                     day_buckets: vec![],
+                    recommended_action: None,
                 },
             ],
         };
 
         let mut ids = HashMap::new();
-        ids.insert(BriefingCategory::Personal, vec!["real-1".to_string(), "real-2".to_string()]);
+        ids.insert(
+            BriefingCategory::Personal,
+            vec!["real-1".to_string(), "real-2".to_string()],
+        );
         ids.insert(BriefingCategory::Career, vec!["real-3".to_string()]);
 
         inject_cited_ids(&mut set, &ids);

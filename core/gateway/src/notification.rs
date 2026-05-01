@@ -36,8 +36,7 @@ pub struct DownloadLinkResponse {
     pub ok: bool,
 }
 
-const DOWNLOAD_URL: &str =
-    "https://meza.brainpad.me/download/mezaam-latest.apk";
+const DOWNLOAD_URL: &str = "https://meza.brainpad.me/download/mezaam-latest.apk";
 
 pub async fn handle_send_download_link(
     Json(req): Json<DownloadLinkRequest>,
@@ -46,10 +45,7 @@ pub async fn handle_send_download_link(
 
     // Basic validation.
     if !to.contains('@') || to.len() < 5 {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "invalid email address".to_owned(),
-        ));
+        return Err((StatusCode::BAD_REQUEST, "invalid email address".to_owned()));
     }
 
     // Spawn the SMTP send so we can return 200 immediately.
@@ -65,18 +61,15 @@ pub async fn handle_send_download_link(
 }
 
 async fn send_link_email(to: &str) -> anyhow::Result<()> {
-    let smtp_host = std::env::var("SMTP_HOST")
-        .unwrap_or_else(|_| "pxa.mail.venmail.io".to_owned());
+    let smtp_host = std::env::var("SMTP_HOST").unwrap_or_else(|_| "pxa.mail.venmail.io".to_owned());
     let smtp_port: u16 = std::env::var("SMTP_PORT")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(25);
-    let smtp_user = std::env::var("SMTP_USER")
-        .unwrap_or_else(|_| "enterprise/tov-base".to_owned());
-    let smtp_pass = std::env::var("SMTP_PASSWORD")
-        .unwrap_or_else(|_| "WHZW9QtazbTlkybywJjZxTQc".to_owned());
-    let from_addr = std::env::var("SMTP_FROM")
-        .unwrap_or_else(|_| "meza@brainpad.me".to_owned());
+    let smtp_user = std::env::var("SMTP_USER").unwrap_or_else(|_| "enterprise/tov-base".to_owned());
+    let smtp_pass =
+        std::env::var("SMTP_PASSWORD").unwrap_or_else(|_| "WHZW9QtazbTlkybywJjZxTQc".to_owned());
+    let from_addr = std::env::var("SMTP_FROM").unwrap_or_else(|_| "meza@brainpad.me".to_owned());
 
     let body = format!(
         "Hey! You tried Meza on the web — here's your download link for the \
@@ -98,8 +91,7 @@ The mobile app gives you:\n\
         .body(body)?;
 
     // STARTTLS on port 25.
-    let tls = TlsParameters::builder(smtp_host.clone())
-        .build_native()?;
+    let tls = TlsParameters::builder(smtp_host.clone()).build_native()?;
 
     let mailer: AsyncSmtpTransport<Tokio1Executor> =
         AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&smtp_host)

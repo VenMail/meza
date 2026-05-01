@@ -57,10 +57,7 @@ pub async fn build_personality(
     now_unix: i64,
 ) -> Result<PersonalityDoc, BriefingsError> {
     if important_emails.is_empty() && recent_emails.is_empty() {
-        return Err(BriefingsError::InsufficientSignal {
-            got: 0,
-            need: 5,
-        });
+        return Err(BriefingsError::InsufficientSignal { got: 0, need: 5 });
     }
 
     let mut important = important_emails.to_vec();
@@ -114,9 +111,7 @@ fn render_user_prompt(important: &[EmailLite], recent: &[EmailLite]) -> String {
     for (i, e) in recent.iter().enumerate() {
         out.push_str(&render_email(i + 1, e));
     }
-    out.push_str(
-        "\nWrite the personality.md now. Only the markdown, no extra text.\n",
-    );
+    out.push_str("\nWrite the personality.md now. Only the markdown, no extra text.\n");
     out
 }
 

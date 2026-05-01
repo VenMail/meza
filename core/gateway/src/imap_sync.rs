@@ -124,7 +124,13 @@ pub fn decrypt_password(ct_b64: &str, nonce_b64: &str) -> ImapResult<String> {
     String::from_utf8(pt).map_err(|e| ImapError::Crypto(format!("utf8: {e}")))
 }
 
-pub fn creds_to_json(host: String, port: u16, tls: bool, username: String, password: &str) -> ImapResult<String> {
+pub fn creds_to_json(
+    host: String,
+    port: u16,
+    tls: bool,
+    username: String,
+    password: &str,
+) -> ImapResult<String> {
     let (password_enc, nonce) = encrypt_password(password)?;
     let wire = ImapCredentialsWire {
         host,
@@ -138,8 +144,8 @@ pub fn creds_to_json(host: String, port: u16, tls: bool, username: String, passw
 }
 
 pub fn json_to_creds(json: &str) -> ImapResult<ImapCredentials> {
-    let wire: ImapCredentialsWire = serde_json::from_str(json)
-        .map_err(|e| ImapError::Parse(format!("creds json: {e}")))?;
+    let wire: ImapCredentialsWire =
+        serde_json::from_str(json).map_err(|e| ImapError::Parse(format!("creds json: {e}")))?;
     let password = decrypt_password(&wire.password_enc, &wire.nonce)?;
     Ok(ImapCredentials {
         host: wire.host,
@@ -206,11 +212,18 @@ pub async fn fetch_recent(
     let exists = mbox.exists;
     let uidvalidity = mbox.uid_validity;
     if exists == 0 {
-        return Ok(FetchOutcome { uidvalidity, envelopes: Vec::new() });
+        return Ok(FetchOutcome {
+            uidvalidity,
+            envelopes: Vec::new(),
+        });
     }
 
     // Fetch the tail of the mailbox — newest `limit` messages.
-    let first = if exists > limit { exists - limit + 1 } else { 1 };
+    let first = if exists > limit {
+        exists - limit + 1
+    } else {
+        1
+    };
     let range = format!("{first}:{exists}");
 
     let mut stream = session
@@ -281,14 +294,20 @@ pub async fn fetch_recent(
         });
     }
     drop(stream);
-    Ok(FetchOutcome { uidvalidity, envelopes: out })
+    Ok(FetchOutcome {
+        uidvalidity,
+        envelopes: out,
+    })
 }
 
 pub async fn set_seen(session: &mut ImapSession, uid: u32, read: bool) -> ImapResult<()> {
     let flag = if read { "+FLAGS" } else { "-FLAGS" };
     let query = format!("{uid} {flag} (\\Seen)");
     let mut stream = session
-        .uid_store(&query.split_once(' ').unwrap().0, &format!("{flag} (\\Seen)"))
+        .uid_store(
+            &query.split_once(' ').unwrap().0,
+            &format!("{flag} (\\Seen)"),
+        )
         .await
         .map_err(|e| ImapError::Imap(format!("store: {e}")))?;
     while stream

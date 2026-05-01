@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 use mezaam_mailmap::{
-    types::{AccountId, InboxHealth, MailMemoryMap},
     render,
+    types::{AccountId, InboxHealth, MailMemoryMap},
 };
 use mezaam_proactive::{
     engine::{self, EngineError, ProactiveLlm},
@@ -62,7 +62,10 @@ pub async fn handle_refresh(
     let map = stub_map(req.user_id, req.account_id, &req.account_label, now_unix);
     let rendered_preview = render(&map, now_unix);
 
-    Json(RefreshResponse { map, rendered_preview })
+    Json(RefreshResponse {
+        map,
+        rendered_preview,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -129,7 +132,9 @@ pub async fn handle_suggestions(
 ) -> Json<SuggestionsResponse> {
     // TODO: load from Postgres WHERE status = 'pending'.
     let _ = (req.user_id, req.account_id);
-    Json(SuggestionsResponse { suggestions: vec![] })
+    Json(SuggestionsResponse {
+        suggestions: vec![],
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -216,12 +221,7 @@ impl ProactiveLlm for NoopProactiveLlm {
 // Stub helpers (removed once Postgres adapters land)
 // ---------------------------------------------------------------------------
 
-fn stub_map(
-    user_id: UserId,
-    account_id: AccountId,
-    label: &str,
-    now_unix: i64,
-) -> MailMemoryMap {
+fn stub_map(user_id: UserId, account_id: AccountId, label: &str, now_unix: i64) -> MailMemoryMap {
     MailMemoryMap {
         user_id,
         account_id,

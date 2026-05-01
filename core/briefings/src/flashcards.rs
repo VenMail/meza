@@ -29,8 +29,8 @@ pub enum BriefingCategory {
 impl BriefingCategory {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Personal      => "personal",
-            Self::Career        => "career",
+            Self::Personal => "personal",
+            Self::Career => "career",
             Self::NewsInterests => "news_interests",
         }
     }
@@ -63,7 +63,9 @@ pub enum ReasonTier {
 }
 
 impl Default for ReasonTier {
-    fn default() -> Self { Self::Action }
+    fn default() -> Self {
+        Self::Action
+    }
 }
 
 /// Sender geography decoded from the Received chain.
@@ -113,6 +115,50 @@ pub struct DayBucket {
     pub top_senders: Vec<String>,
 }
 
+/// Recommended action kind for a briefing card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecommendedActionKind {
+    Reply,
+    ReplyAll,
+    Decline,
+    AcceptMeeting,
+    ProposeTime,
+    Archive,
+    Snooze,
+    Unsubscribe,
+    ForwardTo,
+    MarkDone,
+}
+
+/// Confidence level for a recommended action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Confidence {
+    High,
+    Medium,
+    Low,
+}
+
+/// A recommended action attached to a briefing card.
+/// Mirrors the gateway-side type so the client can render
+/// [RecommendedActionCard] without conversion.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecommendedAction {
+    pub kind: RecommendedActionKind,
+    /// Plain-language verb shown as the card header
+    /// ("Reply to George", "Decline politely").
+    pub verb_label: String,
+    /// 1–3 sentence draft body. `None` for non-prose actions
+    /// (archive, snooze, unsubscribe).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_draft: Option<String>,
+    /// Why this action was suggested. Surfaced behind the "Why?"
+    /// disclosure for auditability.
+    pub rationale: String,
+    pub confidence: Confidence,
+}
+
 /// One briefing flash card.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BriefingCard {
@@ -138,6 +184,11 @@ pub struct BriefingCard {
     /// clients that don't render this gracefully ignore the field.
     #[serde(default)]
     pub day_buckets: Vec<DayBucket>,
+    /// Optional recommended action for the highest-priority mail in
+    /// this card. When present, the client surfaces a
+    /// [RecommendedActionCard] beneath the briefing card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recommended_action: Option<RecommendedAction>,
 }
 
 /// Complete briefing — three cards plus a short spoken intro.
@@ -210,8 +261,14 @@ pub async fn generate_flashcards(
 
     let user_prompt = render_prompt(personality_md, &emails);
     let messages = [
-        ChatMessage { role: Role::System, content: FLASHCARDS_SYSTEM.to_owned() },
-        ChatMessage { role: Role::User,   content: user_prompt },
+        ChatMessage {
+            role: Role::System,
+            content: FLASHCARDS_SYSTEM.to_owned(),
+        },
+        ChatMessage {
+            role: Role::User,
+            content: user_prompt,
+        },
     ];
 
     let resp = llm.complete(&messages).await?;
@@ -227,7 +284,11 @@ fn render_prompt(personality: &str, emails: &[EmailLite]) -> String {
     }
     out.push_str("# Recent emails (most recent first)\n\n");
     for (i, e) in emails.iter().enumerate() {
-        let tag = if e.is_news_or_bulk { " [bulk/news]" } else { "" };
+        let tag = if e.is_news_or_bulk {
+            " [bulk/news]"
+        } else {
+            ""
+        };
         let snip = if e.snippet.is_empty() {
             String::new()
         } else {
@@ -235,9 +296,9 @@ fn render_prompt(personality: &str, emails: &[EmailLite]) -> String {
         };
         out.push_str(&format!(
             "{n}. id: {id}{tag}\n    from: {from}\n    subject: {subj}{snip}\n",
-            n    = i + 1,
-            id   = e.id,
-            tag  = tag,
+            n = i + 1,
+            id = e.id,
+            tag = tag,
             from = e.from_display,
             subj = e.subject,
         ));
@@ -271,28 +332,36 @@ pub async fn ask_about_card(
     }
     user.push_str(&format!(
         "# card (category={cat})\nheadline: {head}\nspoken_line: {spoken}\nbody: {body}\n\n",
-        cat    = card.category.as_str(),
-        head   = card.headline,
+        cat = card.category.as_str(),
+        head = card.headline,
         spoken = card.spoken_line,
-        body   = card.body,
+        body = card.body,
     ));
     if !cited_emails.is_empty() {
         user.push_str("# cited emails\n");
         for e in cited_emails {
             user.push_str(&format!(
                 "- id={id} from={from} subject={subj}\n",
-                id   = e.id,
+                id = e.id,
                 from = e.from_display,
                 subj = e.subject
             ));
         }
         user.push('\n');
     }
-    user.push_str(&format!("# question\n{q}\n\nAnswer now — ≤40 words, no preamble.\n"));
+    user.push_str(&format!(
+        "# question\n{q}\n\nAnswer now — ≤40 words, no preamble.\n"
+    ));
 
     let messages = [
-        ChatMessage { role: Role::System, content: ASK_SYSTEM.to_owned() },
-        ChatMessage { role: Role::User,   content: user },
+        ChatMessage {
+            role: Role::System,
+            content: ASK_SYSTEM.to_owned(),
+        },
+        ChatMessage {
+            role: Role::User,
+            content: user,
+        },
     ];
 
     let resp = llm.complete(&messages).await?;
@@ -324,7 +393,8 @@ mod tests {
     #[test]
     fn parse_recovers_from_noise_around_json() {
         let card = make_card_json("a", "career");
-        let raw = format!("Here is the briefing:\n{{\"spoken_intro\":\"ok\",\"cards\":[{card}]}}\nEND");
+        let raw =
+            format!("Here is the briefing:\n{{\"spoken_intro\":\"ok\",\"cards\":[{card}]}}\nEND");
         let set = parse_briefing_set(&raw, 100).unwrap();
         assert_eq!(set.cards[0].category, BriefingCategory::Career);
         assert_eq!(set.generated_at_unix, 100);
@@ -354,8 +424,17 @@ mod tests {
         );
         let set = parse_briefing_set(&raw, 0).unwrap();
         // "news" → NewsInterests, "relationships" → Personal
-        assert!(set.cards.iter().any(|c| c.category == BriefingCategory::Personal));
-        assert!(set.cards.iter().any(|c| c.category == BriefingCategory::NewsInterests));
-        assert!(set.cards.iter().any(|c| c.category == BriefingCategory::Career));
+        assert!(set
+            .cards
+            .iter()
+            .any(|c| c.category == BriefingCategory::Personal));
+        assert!(set
+            .cards
+            .iter()
+            .any(|c| c.category == BriefingCategory::NewsInterests));
+        assert!(set
+            .cards
+            .iter()
+            .any(|c| c.category == BriefingCategory::Career));
     }
 }

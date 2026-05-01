@@ -67,7 +67,9 @@ fn extract_readable(html: &str) -> Option<String> {
     let doc = Html::parse_document(html);
 
     // 1. Try semantic article/main containers
-    let article_sel = Selector::parse("article, main, [role=main], .article, .post-content, .entry-content").ok()?;
+    let article_sel =
+        Selector::parse("article, main, [role=main], .article, .post-content, .entry-content")
+            .ok()?;
     for elem in doc.select(&article_sel) {
         let text = elem_text(&elem);
         if text.len() > 200 {

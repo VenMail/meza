@@ -27,6 +27,7 @@ import '../stt/rt_stt_client.dart';
 import '../tts/meza_tts.dart';
 import 'briefing_model.dart';
 import 'email_detail_view.dart';
+import 'email_exploration_view.dart';
 
 typedef AskAboutCardCallback = Future<String?> Function(
   BriefingCard card,
@@ -264,8 +265,8 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
           child: Text(
             "Nothing to brief today. You're all clear 🤎",
             textAlign: TextAlign.center,
-            style: MezaTypography.bodyLarge
-                .copyWith(color: MezaColors.inkMuted),
+            style:
+                MezaTypography.bodyLarge.copyWith(color: MezaColors.inkMuted),
           ),
         ),
       );
@@ -395,8 +396,7 @@ class _CardFace extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: _CategoryTag(
-                    category: card.category, palette: palette),
+                child: _CategoryTag(category: card.category, palette: palette),
               ),
             ],
           ),
@@ -430,8 +430,17 @@ class _CardFace extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: card.diveInPrompts
-                  .map((p) => _PromptChip(label: p, onTap: () => onPromptTap(p)))
+                  .map(
+                      (p) => _PromptChip(label: p, onTap: () => onPromptTap(p)))
                   .toList(),
+            ),
+          ],
+          if (card.recommendedAction != null) ...[
+            const SizedBox(height: 16),
+            _RecommendedActionWidget(
+              card: card,
+              action: card.recommendedAction!,
+              palette: palette,
             ),
           ],
         ],
@@ -487,30 +496,21 @@ class _ExploreEmailsButton extends ConsumerWidget {
     if (store == null) return;
     final envelopes = await store.findByIds(card.citedEmailIds);
     if (!context.mounted) return;
-    if (envelopes.length == 1) {
-      Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => EmailDetailView(envelope: envelopes.first, card: card),
-      ));
-      return;
-    }
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: MezaColors.surfaceRaised,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => _CitedEmailList(envelopes: envelopes, card: card),
-    );
+    if (envelopes.isEmpty) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => EmailExplorationView(card: card, envelopes: envelopes),
+    ));
   }
 }
 
-class _CitedEmailList extends StatelessWidget {
+// ignore: unused_element
+class _CitedEmailList extends ConsumerWidget {
   const _CitedEmailList({required this.envelopes, required this.card});
   final List<MessageEnvelope> envelopes;
   final BriefingCard card;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
@@ -538,22 +538,9 @@ class _CitedEmailList extends StatelessWidget {
                 ),
                 itemBuilder: (_, i) {
                   final e = envelopes[i];
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      e.subject.isEmpty ? '(no subject)' : e.subject,
-                      style: MezaTypography.bodyLarge.copyWith(
-                        color: MezaColors.inkPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      e.fromAddress,
-                      style: MezaTypography.labelSmall.copyWith(
-                        color: MezaColors.inkMuted,
-                      ),
-                    ),
+                  return _SwipeableEmailItem(
+                    envelope: e,
+                    card: card,
                     onTap: () {
                       Navigator.of(context).pop();
                       Navigator.of(context).push(MaterialPageRoute<void>(
@@ -569,6 +556,137 @@ class _CitedEmailList extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SwipeableEmailItem extends ConsumerWidget {
+  const _SwipeableEmailItem({
+    required this.envelope,
+    required this.card,
+    required this.onTap,
+  });
+
+  final MessageEnvelope envelope;
+  final BriefingCard card;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Dismissible(
+      key: ValueKey('swipe_${envelope.id}'),
+      direction: DismissDirection.horizontal,
+      background: Container(
+        color: MezaColors.accentEmber.withValues(alpha: 0.15),
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.only(left: 20),
+        child: Row(
+          children: [
+            Icon(
+              envelope.unread ? Icons.mark_email_read : Icons.mark_email_unread,
+              color: MezaColors.accentEmber,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              envelope.unread ? 'Mark read' : 'Mark unread',
+              style: MezaTypography.labelMedium.copyWith(
+                color: MezaColors.accentEmber,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+      secondaryBackground: Container(
+        color: MezaColors.accentEmber.withValues(alpha: 0.15),
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            Text(
+              'Archive',
+              style: MezaTypography.labelMedium.copyWith(
+                color: MezaColors.accentEmber,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(Icons.archive_outlined, color: MezaColors.accentEmber),
+          ],
+        ),
+      ),
+      confirmDismiss: (direction) async {
+        final storeAsync = ref.read(mailStoreProvider);
+        final store = storeAsync.asData?.value;
+        if (store == null) return false;
+
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        final messenger = ScaffoldMessenger.of(context);
+
+        try {
+          if (direction == DismissDirection.startToEnd) {
+            // Mark read/unread
+            await store.markRead(
+              messageId: envelope.id,
+              read: envelope.unread,
+              nowMs: nowMs,
+            );
+            messenger.showSnackBar(
+              SnackBar(
+                content: Text(
+                    envelope.unread ? 'Marked as read' : 'Marked as unread'),
+                duration: const Duration(seconds: 2),
+              ),
+            );
+          } else {
+            // Archive
+            await store.archive(
+              messageId: envelope.id,
+              nowMs: nowMs,
+            );
+            messenger.showSnackBar(
+              SnackBar(
+                content: const Text('Archived'),
+                duration: const Duration(seconds: 2),
+                action: SnackBarAction(
+                  label: 'Undo',
+                  onPressed: () async {
+                    await store.undoArchive(messageId: envelope.id);
+                  },
+                ),
+              ),
+            );
+          }
+          return true;
+        } catch (e) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: Text('Failed: $e'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+          return false;
+        }
+      },
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          envelope.subject.isEmpty ? '(no subject)' : envelope.subject,
+          style: MezaTypography.bodyLarge.copyWith(
+            color: MezaColors.inkPrimary,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          envelope.fromAddress,
+          style: MezaTypography.labelSmall.copyWith(
+            color: MezaColors.inkMuted,
+          ),
+        ),
+        onTap: onTap,
       ),
     );
   }
@@ -662,8 +780,7 @@ class _DeckHeader extends StatelessWidget {
               final active = i == index;
               return Expanded(
                 child: Padding(
-                  padding:
-                      EdgeInsets.only(right: i == total - 1 ? 0 : 4),
+                  padding: EdgeInsets.only(right: i == total - 1 ? 0 : 4),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 220),
                     height: 3,
@@ -756,8 +873,7 @@ class _AskBar extends StatelessWidget {
                 boxShadow: isAsking
                     ? [
                         BoxShadow(
-                          color: MezaColors.accentEmber
-                              .withValues(alpha: 0.35),
+                          color: MezaColors.accentEmber.withValues(alpha: 0.35),
                           blurRadius: 16,
                           spreadRadius: 2,
                         ),
@@ -853,6 +969,198 @@ class _AnswerBubble extends StatelessWidget {
         style: MezaTypography.bodyMedium.copyWith(
           color: isError ? MezaColors.accentEmber : MezaColors.inkPrimary,
           height: 1.4,
+        ),
+      ),
+    );
+  }
+}
+
+// ── Recommended action widget ───────────────────────────────────────
+
+class _RecommendedActionWidget extends ConsumerWidget {
+  const _RecommendedActionWidget({
+    required this.card,
+    required this.action,
+    required this.palette,
+  });
+
+  final BriefingCard card;
+  final RecommendedAction action;
+  final VoicePalette palette;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: MezaColors.accentEmerald.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: MezaColors.accentEmerald.withValues(alpha: 0.35),
+          width: 0.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                _iconForAction(action.kind),
+                size: 18,
+                color: MezaColors.accentEmerald,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  action.verbLabel,
+                  style: MezaTypography.labelLarge.copyWith(
+                    color: MezaColors.accentEmerald,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              _ConfidenceChip(confidence: action.confidence),
+            ],
+          ),
+          if (action.hasBodyDraft) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: MezaColors.surfaceRaised,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                action.bodyDraft!,
+                style: MezaTypography.bodyMedium.copyWith(
+                  color: MezaColors.inkPrimary,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              _ActionButton(
+                label: _primaryLabel(action.kind),
+                onTap: () => _executeAction(context, ref),
+              ),
+              const SizedBox(width: 8),
+              if (action.kind != RecommendedActionKind.archive)
+                _ActionButton(
+                  label: 'Skip',
+                  isSecondary: true,
+                  onTap: () {},
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  IconData _iconForAction(RecommendedActionKind kind) {
+    return switch (kind) {
+      RecommendedActionKind.reply => Icons.reply,
+      RecommendedActionKind.replyAll => Icons.reply_all,
+      RecommendedActionKind.decline => Icons.block,
+      RecommendedActionKind.acceptMeeting => Icons.event_available,
+      RecommendedActionKind.proposeTime => Icons.schedule,
+      RecommendedActionKind.archive => Icons.archive,
+      RecommendedActionKind.snooze => Icons.snooze,
+      RecommendedActionKind.unsubscribe => Icons.unsubscribe,
+      RecommendedActionKind.forwardTo => Icons.forward,
+      RecommendedActionKind.markDone => Icons.check_circle,
+    };
+  }
+
+  String _primaryLabel(RecommendedActionKind kind) {
+    return switch (kind) {
+      RecommendedActionKind.reply => 'Reply',
+      RecommendedActionKind.replyAll => 'Reply all',
+      RecommendedActionKind.decline => 'Decline',
+      RecommendedActionKind.acceptMeeting => 'Accept',
+      RecommendedActionKind.proposeTime => 'Propose',
+      RecommendedActionKind.archive => 'Archive',
+      RecommendedActionKind.snooze => 'Snooze',
+      RecommendedActionKind.unsubscribe => 'Unsubscribe',
+      RecommendedActionKind.forwardTo => 'Forward',
+      RecommendedActionKind.markDone => 'Mark done',
+    };
+  }
+
+  Future<void> _executeAction(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.mediumImpact();
+    final store = ref.read(mailStoreProvider).asData?.value;
+    if (store == null) return;
+    final envelopes = await store.findByIds(card.citedEmailIds);
+    if (!context.mounted || envelopes.isEmpty) return;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => EmailExplorationView(card: card, envelopes: envelopes),
+    ));
+  }
+}
+
+class _ConfidenceChip extends StatelessWidget {
+  const _ConfidenceChip({required this.confidence});
+  final RecommendedConfidence confidence;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (confidence) {
+      RecommendedConfidence.high => ('High', MezaColors.accentEmerald),
+      RecommendedConfidence.medium => ('Medium', MezaColors.accentEmber),
+      RecommendedConfidence.low => ('Low', MezaColors.inkMuted),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        style: MezaTypography.labelSmall.copyWith(
+          color: color,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  const _ActionButton({
+    required this.label,
+    required this.onTap,
+    this.isSecondary = false,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final bool isSecondary;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSecondary
+              ? MezaColors.surfaceOverlay
+              : MezaColors.accentEmerald,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          label,
+          style: MezaTypography.labelMedium.copyWith(
+            color: isSecondary ? MezaColors.inkPrimary : MezaColors.surfaceVoid,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );

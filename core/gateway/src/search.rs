@@ -78,9 +78,7 @@ fn stub_search(_query: &SearchQuery) -> Vec<SearchHit> {
 /// the gateway writes to Postgres and triggers the embedder async.
 ///
 /// Stub until Postgres + embedder worker land.
-pub async fn handle_index(
-    _state: State<SearchState>,
-) -> StatusCode {
+pub async fn handle_index(_state: State<SearchState>) -> StatusCode {
     StatusCode::ACCEPTED
 }
 

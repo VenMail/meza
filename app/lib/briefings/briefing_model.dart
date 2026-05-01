@@ -49,6 +49,77 @@ enum ReasonTier {
   };
 }
 
+/// Action kinds for recommended actions on a briefing card.
+enum RecommendedActionKind {
+  reply,
+  replyAll,
+  decline,
+  acceptMeeting,
+  proposeTime,
+  archive,
+  snooze,
+  unsubscribe,
+  forwardTo,
+  markDone;
+
+  static RecommendedActionKind fromJson(String? s) => switch (s) {
+    'reply'          => RecommendedActionKind.reply,
+    'reply_all'      => RecommendedActionKind.replyAll,
+    'decline'        => RecommendedActionKind.decline,
+    'accept_meeting' => RecommendedActionKind.acceptMeeting,
+    'propose_time'   => RecommendedActionKind.proposeTime,
+    'archive'        => RecommendedActionKind.archive,
+    'snooze'         => RecommendedActionKind.snooze,
+    'unsubscribe'    => RecommendedActionKind.unsubscribe,
+    'forward_to'     => RecommendedActionKind.forwardTo,
+    'mark_done'      => RecommendedActionKind.markDone,
+    _                => RecommendedActionKind.reply,
+  };
+}
+
+/// Confidence level for a recommended action.
+enum RecommendedConfidence {
+  high,
+  medium,
+  low;
+
+  static RecommendedConfidence fromJson(String? s) => switch (s) {
+    'high'   => RecommendedConfidence.high,
+    'medium' => RecommendedConfidence.medium,
+    'low'    => RecommendedConfidence.low,
+    _        => RecommendedConfidence.medium,
+  };
+}
+
+/// A recommended action attached to a briefing card.
+/// Mirrors the Rust `RecommendedAction` type.
+@immutable
+class RecommendedAction {
+  final RecommendedActionKind kind;
+  final String verbLabel;
+  final String? bodyDraft;
+  final String rationale;
+  final RecommendedConfidence confidence;
+
+  const RecommendedAction({
+    required this.kind,
+    required this.verbLabel,
+    this.bodyDraft,
+    required this.rationale,
+    required this.confidence,
+  });
+
+  factory RecommendedAction.fromJson(Map<String, dynamic> j) => RecommendedAction(
+        kind: RecommendedActionKind.fromJson(j['kind'] as String?),
+        verbLabel: (j['verb_label'] as String?) ?? '',
+        bodyDraft: j['body_draft'] as String?,
+        rationale: (j['rationale'] as String?) ?? '',
+        confidence: RecommendedConfidence.fromJson(j['confidence'] as String?),
+      );
+
+  bool get hasBodyDraft => bodyDraft != null && bodyDraft!.isNotEmpty;
+}
+
 /// Sender geography tag from the Received-chain GeoIP decode.
 @immutable
 class GeoTag {
@@ -195,6 +266,7 @@ class BriefingCard {
   final List<String> diveInPrompts;
   final MezaMood mood;
   final List<DayBucket> dayBuckets;
+  final RecommendedAction? recommendedAction;
 
   const BriefingCard({
     required this.id,
@@ -206,6 +278,7 @@ class BriefingCard {
     required this.diveInPrompts,
     required this.mood,
     this.dayBuckets = const [],
+    this.recommendedAction,
   });
 
   factory BriefingCard.fromJson(Map<String, dynamic> j) => BriefingCard(
@@ -223,6 +296,10 @@ class BriefingCard {
             .cast<Map<String, dynamic>>()
             .map(DayBucket.fromJson)
             .toList(),
+        recommendedAction: j['recommended_action'] != null
+            ? RecommendedAction.fromJson(
+                j['recommended_action'] as Map<String, dynamic>)
+            : null,
       );
 
   /// The primary on-screen line for the card. Prefers the freshest

@@ -34,7 +34,9 @@ impl OpportunitiesState {
 }
 
 impl Default for OpportunitiesState {
-    fn default() -> Self { Self::new() }
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl axum::extract::FromRef<crate::app::AppState> for OpportunitiesState {
@@ -101,7 +103,9 @@ pub async fn handle_list(
             limit: req.limit,
         })
         .await?;
-    Ok(Json(ListResponse { opportunities: opps }))
+    Ok(Json(ListResponse {
+        opportunities: opps,
+    }))
 }
 
 // ── /v1/opportunities/get ────────────────────────────────────────────────────

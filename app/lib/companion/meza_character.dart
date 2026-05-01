@@ -28,16 +28,17 @@
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 // Rive package is not in the dependency closure yet (see pubspec.yaml
 // for why). When a `.riv` asset lands, re-enable the import and the
 // two Rive-only blocks below (marked `// RIVE:`).
 // import 'package:rive/rive.dart' as rive;
 
+import '../design/haptics.dart';
+import '../design/motion.dart';
 import '../design/palette.dart';
+import '../design/theme.dart';
 import 'meza_speech.dart' show TuckDirection;
 import 'meza_visemes.dart';
 
@@ -61,6 +62,18 @@ enum MezaMood {
   /// Excited — Meza is actively speaking something lively (cloud TTS on).
   /// High energy, bright glow, slight bounce. Efficient-servant personality.
   excited,    // 10
+
+  /// Remembering — memory card rises, screen warms. Slow, contemplative breath.
+  remembering, // 11
+
+  /// Forgetting — screen desaturates, haptic sweep. Very slow, minimal motion.
+  forgetting,  // 12
+
+  /// Drafting outreach — person avatar joins Meza's orb. Warm, engaged presence.
+  draftingOutreach, // 13
+
+  /// Quiet — inactive, minimal motion. Single word of time/weather.
+  quiet,       // 14
 }
 
 enum MezaReaction { poke, squeeze, giggle, startle, acknowledge }
@@ -189,7 +202,7 @@ class MezaCharacter extends StatefulWidget {
 
 class _MezaCharacterState extends State<MezaCharacter>
     with TickerProviderStateMixin {
-  late final AnimationController _breath;
+  late final BreathingController _breath;
   late final AnimationController _blink;
   late final AnimationController _poke;
   late final AnimationController _squeeze;
@@ -235,12 +248,34 @@ class _MezaCharacterState extends State<MezaCharacter>
   _RiveInputs? _riveInputs;
   bool _riveTried = false;
 
+  bool _lastReduceMotion = false;
+
+  /// Maps MezaMood to BreathingRate for dynamic breathing speed.
+  BreathingRate _breathingRateFor(MezaMood mood) {
+    switch (mood) {
+      case MezaMood.listening:
+      case MezaMood.excited:
+      case MezaMood.alert:
+      case MezaMood.delighted:
+        return BreathingRate.listening;
+      case MezaMood.remembering:
+        return BreathingRate.remembering;
+      case MezaMood.forgetting:
+      case MezaMood.quiet:
+      case MezaMood.sleepy:
+        return BreathingRate.remembering; // Slow breathing
+      default:
+        return BreathingRate.idle;
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    _breath = AnimationController(
-      vsync: this, duration: const Duration(seconds: 5),
-    )..repeat(reverse: true);
+    _breath = BreathingController(
+      vsync: this,
+      rate: _breathingRateFor(widget.mood),
+    )..start();
     _blink = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 180),
     );
@@ -321,7 +356,9 @@ class _MezaCharacterState extends State<MezaCharacter>
       old.controller?.removeListener(_onControllerTick);
       widget.controller?.addListener(_onControllerTick);
     }
-    if (widget.mood != old.mood) {
+    if (old.mood != widget.mood) {
+      final newRate = _breathingRateFor(widget.mood);
+      _breath.setRate(newRate);
       _riveInputs?.mood?.value = widget.mood.index.toDouble();
       // Spring-bounce when Meza enters the excited (TTS-playing) mood.
       if (widget.mood == MezaMood.excited) {
@@ -341,6 +378,21 @@ class _MezaCharacterState extends State<MezaCharacter>
   }
 
   void _onControllerTick() {
+    // Skip motion-heavy animations when reduce-motion is enabled
+    // Breathing is handled by BreathingController which collapses to opacity pulse
+    if (_lastReduceMotion) {
+      // Still update visemes and gaze for accessibility (non-motion state changes)
+      final nextViseme = widget.controller?.viseme ?? Viseme.rest;
+      if (nextViseme != _visemeTo) {
+        _visemeFrom = _visemeTo;
+        _visemeTo = nextViseme;
+        _visemeAnim.forward(from: 0);
+        _riveInputs?.viseme?.value = nextViseme.index.toDouble();
+      }
+      _riveInputs?.speaking?.value = widget.controller?.speaking ?? false;
+      return;
+    }
+
     final r = widget.controller?.consumeReaction();
     if (r != null) _playReaction(r);
 
@@ -416,19 +468,24 @@ class _MezaCharacterState extends State<MezaCharacter>
     switch (r) {
       case MezaReaction.poke:
         _poke.forward(from: 0);
-        HapticFeedback.selectionClick();
+        // Use voice-specific haptic based on palette
+        if (widget.palette.identifier == 'warmer') {
+          MezaHaptics.attentionTapVoiceA();
+        } else {
+          MezaHaptics.attentionTapVoiceB();
+        }
         _riveInputs?.react?.fire();
       case MezaReaction.squeeze:
         _squeeze.forward(from: 0);
-        HapticFeedback.mediumImpact();
+        MezaHaptics.memorySurface();
         _riveInputs?.react?.fire();
       case MezaReaction.giggle:
         _giggle.forward(from: 0);
-        HapticFeedback.lightImpact();
+        MezaHaptics.speakUnderline();
         _riveInputs?.react?.fire();
       case MezaReaction.startle:
         _startle.forward(from: 0);
-        HapticFeedback.heavyImpact();
+        MezaHaptics.outreachConfirm();
         _riveInputs?.react?.fire();
       case MezaReaction.acknowledge:
         _ack.forward(from: 0);
@@ -451,8 +508,15 @@ class _MezaCharacterState extends State<MezaCharacter>
 
   @override
   Widget build(BuildContext context) {
+    final env = MezaTheme.of(context);
     final useRive = _riveArtboard != null;
     final profile = _profileFor(widget.mood);
+
+    // React to reduce-motion changes
+    if (env.reduceMotion != _lastReduceMotion) {
+      _lastReduceMotion = env.reduceMotion;
+      _breath.setReduceMotion(env.reduceMotion);
+    }
 
     final child = SizedBox(
       width: widget.size,
@@ -638,6 +702,36 @@ class _MezaCharacterState extends State<MezaCharacter>
         return const _MoodProfile(
           breathAmplitudePx: 12, eyeOpen: 0.72, bodyScale: 1.08,
           eyeXShift: 0, eyeYShift: -3, glow: 0.42,
+        );
+
+      // ── Companion View moods ─────────────────────────────────────────────
+
+      // Remembering: memory card rises, screen warms. Slow, contemplative breath.
+      case MezaMood.remembering:
+        return const _MoodProfile(
+          breathAmplitudePx: 3, eyeOpen: 0.5, bodyScale: 0.98,
+          eyeXShift: 0, eyeYShift: 2, glow: 0.15,
+        );
+
+      // Forgetting: screen desaturates, haptic sweep. Very slow, minimal motion.
+      case MezaMood.forgetting:
+        return const _MoodProfile(
+          breathAmplitudePx: 1, eyeOpen: 0.3, bodyScale: 0.94,
+          eyeXShift: 0, eyeYShift: 3, glow: 0.0,
+        );
+
+      // Drafting outreach: person avatar joins Meza's orb. Warm, engaged presence.
+      case MezaMood.draftingOutreach:
+        return const _MoodProfile(
+          breathAmplitudePx: 5, eyeOpen: 0.7, bodyScale: 1.02,
+          eyeXShift: 2, eyeYShift: -1, glow: 0.25,
+        );
+
+      // Quiet: inactive, minimal motion. Single word of time/weather.
+      case MezaMood.quiet:
+        return const _MoodProfile(
+          breathAmplitudePx: 1, eyeOpen: 0.2, bodyScale: 0.92,
+          eyeXShift: 0, eyeYShift: 3, glow: 0.0,
         );
     }
   }

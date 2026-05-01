@@ -174,7 +174,9 @@ fn scrub_bearer(s: &str, stats: &mut RedactionStats) -> String {
     let mut out = s.to_owned();
     loop {
         let lower = out.to_ascii_lowercase();
-        let Some(pos) = lower.find("bearer ") else { break };
+        let Some(pos) = lower.find("bearer ") else {
+            break;
+        };
         let abs = pos + "bearer ".len();
         let end = out[abs..]
             .char_indices()
@@ -193,7 +195,6 @@ fn scrub_bearer(s: &str, stats: &mut RedactionStats) -> String {
     out.replace("BEARER_OK", "Bearer")
 }
 
-
 // ── API key prefixes ─────────────────────────────────────────────────────────
 
 const API_KEY_PREFIXES: &[(&str, usize)] = &[
@@ -201,12 +202,12 @@ const API_KEY_PREFIXES: &[(&str, usize)] = &[
     ("sk_test_", 20),
     ("pk_live_", 20),
     ("pk_test_", 20),
-    ("xoxp-",    20),  // Slack user
-    ("xoxb-",    20),  // Slack bot
-    ("ghp_",     20),  // GitHub personal
-    ("gho_",     20),  // GitHub OAuth
-    ("ghs_",     20),  // GitHub server
-    ("AKIA",     16),  // AWS access key id
+    ("xoxp-", 20), // Slack user
+    ("xoxb-", 20), // Slack bot
+    ("ghp_", 20),  // GitHub personal
+    ("gho_", 20),  // GitHub OAuth
+    ("ghs_", 20),  // GitHub server
+    ("AKIA", 16),  // AWS access key id
 ];
 
 fn scrub_api_key_prefixes(s: &str, stats: &mut RedactionStats) -> String {
@@ -223,7 +224,9 @@ fn scrub_api_key_prefixes(s: &str, stats: &mut RedactionStats) -> String {
             if end - pos < *min_len {
                 // Too short to be a key — nudge past so we don't loop.
                 let nudge = pos + 1;
-                if nudge >= out.len() { break; }
+                if nudge >= out.len() {
+                    break;
+                }
                 let mut tmp = String::with_capacity(out.len());
                 tmp.push_str(&out[..pos]);
                 tmp.push_str(&out[pos..]);
@@ -263,9 +266,7 @@ fn scrub_reset_url(s: &str, stats: &mut RedactionStats) -> String {
             let abs = pos + t.len();
             let end = out[abs..]
                 .char_indices()
-                .find(|(_, c)| {
-                    matches!(*c, ' ' | '\n' | '\t' | '"' | '<' | '>' | '#' | '&')
-                })
+                .find(|(_, c)| matches!(*c, ' ' | '\n' | '\t' | '"' | '<' | '>' | '#' | '&'))
                 .map(|(off, _)| abs + off)
                 .unwrap_or(out.len());
             if end - abs >= 12 {
@@ -323,9 +324,7 @@ mod tests {
 
     #[test]
     fn redacts_password_reset_token() {
-        let (clean, stats) = scrub(
-            "Open https://x.com/reset/ABCDEF1234567890XYZ to continue",
-        );
+        let (clean, stats) = scrub("Open https://x.com/reset/ABCDEF1234567890XYZ to continue");
         assert!(clean.contains(SENTINEL));
         assert_eq!(stats.reset_url, 1);
     }
@@ -339,9 +338,7 @@ mod tests {
 
     #[test]
     fn redacts_multiple_in_one_pass() {
-        let (clean, stats) = scrub(
-            "Your code is 482917. Token: Bearer abcdefghijklmnop1234567890",
-        );
+        let (clean, stats) = scrub("Your code is 482917. Token: Bearer abcdefghijklmnop1234567890");
         assert!(stats.otp >= 1);
         assert!(stats.bearer >= 1);
         assert!(!clean.contains("482917"));

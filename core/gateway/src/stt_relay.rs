@@ -36,9 +36,7 @@ use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 use tokio::time::timeout;
 use tokio_tungstenite::{
-    tungstenite::{
-        handshake::client::generate_key, http::Request as HttpReq, Message as WsMsg,
-    },
+    tungstenite::{handshake::client::generate_key, http::Request as HttpReq, Message as WsMsg},
     MaybeTlsStream, WebSocketStream,
 };
 
@@ -114,12 +112,10 @@ async fn run_relay(
     let (client_tx, client_rx) = client.split();
     let client_tx = Arc::new(Mutex::new(client_tx));
 
-    let want_sm = cfg.speechmatics_api_key.is_some()
-        && matches!(backend.as_str(), "auto" | "speechmatics");
-    let want_dg = cfg.deepgram_api_key.is_some()
-        && matches!(backend.as_str(), "auto" | "deepgram");
-    let want_gq = cfg.groq_api_key.is_some()
-        && matches!(backend.as_str(), "auto" | "groq");
+    let want_sm =
+        cfg.speechmatics_api_key.is_some() && matches!(backend.as_str(), "auto" | "speechmatics");
+    let want_dg = cfg.deepgram_api_key.is_some() && matches!(backend.as_str(), "auto" | "deepgram");
+    let want_gq = cfg.groq_api_key.is_some() && matches!(backend.as_str(), "auto" | "groq");
 
     if !want_sm && !want_dg && !want_gq {
         let _ = send_err(&client_tx, "no STT backend configured").await;
@@ -188,10 +184,13 @@ async fn connect_speechmatics(api_key: &str, lang: &str) -> Result<UpstreamWs, S
         .body(())
         .map_err(|e| format!("speechmatics req: {e}"))?;
 
-    let (mut ws, _) = timeout(Duration::from_secs(3), tokio_tungstenite::connect_async(req))
-        .await
-        .map_err(|_| "speechmatics connect timeout".to_owned())?
-        .map_err(|e| format!("speechmatics connect: {e}"))?;
+    let (mut ws, _) = timeout(
+        Duration::from_secs(3),
+        tokio_tungstenite::connect_async(req),
+    )
+    .await
+    .map_err(|_| "speechmatics connect timeout".to_owned())?
+    .map_err(|e| format!("speechmatics connect: {e}"))?;
 
     let cfg = serde_json::json!({
         "message": "StartRecognition",
@@ -220,12 +219,8 @@ async fn pump_speechmatics(
     let ctx_for_down = client_tx.clone();
     let up_tx_for_close = up_tx.clone();
 
-    let down = tokio::spawn(async move {
-        downlink_speechmatics(up_rx, ctx_for_down).await
-    });
-    let up = tokio::spawn(async move {
-        uplink_speechmatics(client_rx, up_tx).await
-    });
+    let down = tokio::spawn(async move { downlink_speechmatics(up_rx, ctx_for_down).await });
+    let up = tokio::spawn(async move { uplink_speechmatics(client_rx, up_tx).await });
 
     let (_u, d) = tokio::join!(up, down);
     // Tell upstream to close cleanly
@@ -302,8 +297,7 @@ async fn downlink_speechmatics(
                 if t.is_empty() {
                     continue;
                 }
-                let frame =
-                    serde_json::json!({"type":"final","text":t,"is_endpoint":true});
+                let frame = serde_json::json!({"type":"final","text":t,"is_endpoint":true});
                 if client_tx
                     .lock()
                     .await
@@ -341,10 +335,13 @@ async fn connect_deepgram(api_key: &str, lang: &str) -> Result<UpstreamWs, Strin
         .body(())
         .map_err(|e| format!("deepgram req: {e}"))?;
 
-    let (ws, _) = timeout(Duration::from_secs(3), tokio_tungstenite::connect_async(req))
-        .await
-        .map_err(|_| "deepgram connect timeout".to_owned())?
-        .map_err(|e| format!("deepgram connect: {e}"))?;
+    let (ws, _) = timeout(
+        Duration::from_secs(3),
+        tokio_tungstenite::connect_async(req),
+    )
+    .await
+    .map_err(|_| "deepgram connect timeout".to_owned())?
+    .map_err(|e| format!("deepgram connect: {e}"))?;
     Ok(ws)
 }
 
@@ -357,12 +354,8 @@ async fn pump_deepgram(
     let up_tx = Arc::new(Mutex::new(up_tx));
 
     let ctx_for_down = client_tx.clone();
-    let down = tokio::spawn(async move {
-        downlink_deepgram(up_rx, ctx_for_down).await
-    });
-    let up = tokio::spawn(async move {
-        uplink_deepgram(client_rx, up_tx).await
-    });
+    let down = tokio::spawn(async move { downlink_deepgram(up_rx, ctx_for_down).await });
+    let up = tokio::spawn(async move { uplink_deepgram(client_rx, up_tx).await });
 
     let (_u, d) = tokio::join!(up, down);
     d.unwrap_or(Err("downlink task panicked".into()))
@@ -400,10 +393,7 @@ async fn uplink_deepgram(mut client_rx: ClientRx, up_tx: Arc<Mutex<UpTx>>) {
     }
 }
 
-async fn downlink_deepgram(
-    mut up_rx: UpRx,
-    client_tx: Arc<Mutex<ClientTx>>,
-) -> Result<(), String> {
+async fn downlink_deepgram(mut up_rx: UpRx, client_tx: Arc<Mutex<ClientTx>>) -> Result<(), String> {
     while let Some(msg) = up_rx.next().await {
         let msg = msg.map_err(|e| format!("deepgram down: {e}"))?;
         let text = match msg {
@@ -495,9 +485,7 @@ fn pcm_to_wav(pcm_s16le_mono_16k: &[u8]) -> Result<Vec<u8>, String> {
             hound::WavWriter::new(&mut cursor, spec).map_err(|e| format!("wav w: {e}"))?;
         for chunk in pcm_s16le_mono_16k.chunks_exact(2) {
             let s = i16::from_le_bytes([chunk[0], chunk[1]]);
-            writer
-                .write_sample(s)
-                .map_err(|e| format!("wav s: {e}"))?;
+            writer.write_sample(s).map_err(|e| format!("wav s: {e}"))?;
         }
         writer.finalize().map_err(|e| format!("wav f: {e}"))?;
     }

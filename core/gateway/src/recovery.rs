@@ -21,14 +21,14 @@
 use axum::{extract::State, http::StatusCode, Json};
 use mezaam_memory::{ForgetScope, PersonId};
 use mezaam_proto::UserId;
+use mezaam_recovery::attempts::DeviceId;
+use mezaam_recovery::social::TrusteeId;
 use mezaam_recovery::{
-    AttemptLedger, AttemptOutcome, AttemptsError, AnswerOutcome, CorrectAnswer, ExportPolicy,
+    AnswerOutcome, AttemptLedger, AttemptOutcome, AttemptsError, CorrectAnswer, ExportPolicy,
     GdprExport, GdprExportBuilder, InMemoryAttemptLedger, InMemoryTrustees, MemoryFact,
     QuestionBuilder, Quiz, QuizAttempt, QuizError, QuizGenerator, QuizSource, RateLimitDecision,
     RecoveryAttestation, SocialRecoveryError, SocialRecoveryFlow, Trustee, TrusteeStore,
 };
-use mezaam_recovery::attempts::DeviceId;
-use mezaam_recovery::social::TrusteeId;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -266,14 +266,9 @@ pub async fn handle_export(
     let builder = GdprExportBuilder::new(req.user_id, now_unix(), policy);
     // Add current memory_version as a memory-subsystem artifact so
     // cross-referencing is possible without pulling every row.
-    let v = state
-        .memory
-        .memory_version(req.user_id)
-        .await
-        .unwrap_or(0);
-    let builder = builder.add_memory_envelope(
-        serde_json::json!({"meta": "memory_version", "value": v}),
-    );
+    let v = state.memory.memory_version(req.user_id).await.unwrap_or(0);
+    let builder =
+        builder.add_memory_envelope(serde_json::json!({"meta": "memory_version", "value": v}));
     // Outreach drafts — we only have pending/sent in-memory; that's
     // what the user sees, so that's what we export.
     let drafts = state.outreach.pending(req.user_id).await;
@@ -400,11 +395,7 @@ mod tests {
     use axum::http::Request;
     use tower::util::ServiceExt;
 
-    async fn post(
-        app: axum::Router,
-        uri: &str,
-        body: serde_json::Value,
-    ) -> (StatusCode, Vec<u8>) {
+    async fn post(app: axum::Router, uri: &str, body: serde_json::Value) -> (StatusCode, Vec<u8>) {
         let resp = app
             .oneshot(
                 Request::builder()
@@ -436,7 +427,12 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(st, StatusCode::OK, "body: {}", String::from_utf8_lossy(&body));
+        assert_eq!(
+            st,
+            StatusCode::OK,
+            "body: {}",
+            String::from_utf8_lossy(&body)
+        );
     }
 
     #[tokio::test]

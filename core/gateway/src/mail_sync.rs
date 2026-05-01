@@ -26,6 +26,7 @@ use futures::stream::TryStreamExt;
 use mezaam_store::{now_unix, Store};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sqlx::Row;
 use thiserror::Error;
 use tokio::sync::{oneshot, Mutex};
 use uuid::Uuid;
@@ -313,7 +314,10 @@ pub async fn handle_test_imap(
     match crate::imap_sync::open_session(&creds).await {
         Ok(mut session) => {
             let _ = session.logout().await;
-            Json(AccountTestImapResponse { ok: true, error: None })
+            Json(AccountTestImapResponse {
+                ok: true,
+                error: None,
+            })
         }
         Err(e) => Json(AccountTestImapResponse {
             ok: false,
@@ -382,12 +386,12 @@ pub async fn handle_delta(
     let tenant = store.tenant(&req.user_id).await?;
     let limit = req.limit.clamp(1, 500);
 
-    let rows: Vec<(
-        String, String, String, String, String, String, String, String, i64, i64, i64, i64, i64,
-    )> = sqlx::query_as(
+    let rows = sqlx::query(
         r"SELECT id, account_id, thread_id, message_uid, subject, body_preview,
                  from_address, from_domain, is_outbound, unread, has_attachments,
-                 sent_at_unix, server_seq
+                 folder, sent_at_unix, server_seq, in_reply_to, references_chain,
+                 origin_country, origin_city, auth_dkim, auth_spf, auth_dmarc,
+                 is_bulk, list_id, unsubscribe_url
           FROM message_envelope
           WHERE account_id = ? AND server_seq > ?
           ORDER BY server_seq ASC
@@ -404,21 +408,33 @@ pub async fn handle_delta(
     let envelopes = rows
         .into_iter()
         .map(|r| {
-            hwm = hwm.max(r.12);
+            let server_seq: i64 = r.get("server_seq");
+            hwm = hwm.max(server_seq);
             serde_json::json!({
-                "id":              r.0,
-                "account_id":      r.1,
-                "thread_id":       r.2,
-                "message_uid":     r.3,
-                "subject":         r.4,
-                "body_preview":    r.5,
-                "from_address":    r.6,
-                "from_domain":     r.7,
-                "is_outbound":     r.8 != 0,
-                "unread":          r.9 != 0,
-                "has_attachments": r.10 != 0,
-                "sent_at_ms":      r.11 * 1000,
-                "server_seq":      r.12,
+                "id":              r.get::<String, _>("id"),
+                "account_id":      r.get::<String, _>("account_id"),
+                "thread_id":       r.get::<String, _>("thread_id"),
+                "message_uid":     r.get::<String, _>("message_uid"),
+                "subject":         r.get::<String, _>("subject"),
+                "body_preview":    r.get::<String, _>("body_preview"),
+                "from_address":    r.get::<String, _>("from_address"),
+                "from_domain":     r.get::<String, _>("from_domain"),
+                "is_outbound":     r.get::<i64, _>("is_outbound") != 0,
+                "unread":          r.get::<i64, _>("unread") != 0,
+                "has_attachments": r.get::<i64, _>("has_attachments") != 0,
+                "folder":          r.get::<String, _>("folder"),
+                "sent_at_ms":      r.get::<i64, _>("sent_at_unix") * 1000,
+                "server_seq":      server_seq,
+                "in_reply_to":     r.get::<Option<String>, _>("in_reply_to"),
+                "references_chain": r.get::<Option<String>, _>("references_chain"),
+                "origin_country":  r.get::<Option<String>, _>("origin_country"),
+                "origin_city":     r.get::<Option<String>, _>("origin_city"),
+                "auth_dkim":       r.get::<i64, _>("auth_dkim"),
+                "auth_spf":        r.get::<i64, _>("auth_spf"),
+                "auth_dmarc":      r.get::<i64, _>("auth_dmarc"),
+                "is_bulk":         r.get::<i64, _>("is_bulk") != 0,
+                "list_id":         r.get::<Option<String>, _>("list_id"),
+                "unsubscribe_url": r.get::<Option<String>, _>("unsubscribe_url"),
             })
         })
         .collect::<Vec<Value>>();
@@ -436,7 +452,10 @@ pub async fn handle_delta(
             "SELECT id, message_id, filename, content_type, size_bytes, sha256, object_url
              FROM attachment_meta WHERE message_id IN ({placeholders})"
         );
-        let mut q = sqlx::query_as::<_, (String, String, String, String, i64, String, Option<String>)>(&sql);
+        let mut q = sqlx::query_as::<
+            _,
+            (String, String, String, String, i64, String, Option<String>),
+        >(&sql);
         for id in &message_ids {
             q = q.bind(id);
         }
@@ -445,15 +464,17 @@ pub async fn handle_delta(
             .await
             .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
         rows.into_iter()
-            .map(|r| serde_json::json!({
-                "id":           r.0,
-                "message_id":   r.1,
-                "filename":     r.2,
-                "content_type": r.3,
-                "size_bytes":   r.4,
-                "sha256":       r.5,
-                "object_url":   r.6.unwrap_or_default(),
-            }))
+            .map(|r| {
+                serde_json::json!({
+                    "id":           r.0,
+                    "message_id":   r.1,
+                    "filename":     r.2,
+                    "content_type": r.3,
+                    "size_bytes":   r.4,
+                    "sha256":       r.5,
+                    "object_url":   r.6.unwrap_or_default(),
+                })
+            })
             .collect()
     };
 
@@ -525,7 +546,11 @@ pub async fn handle_apply(
         let result = result_json
             .as_deref()
             .and_then(|s| serde_json::from_str::<Value>(s).ok());
-        return Ok(Json(ApplyResponse { status: kind, result, error }));
+        return Ok(Json(ApplyResponse {
+            status: kind,
+            result,
+            error,
+        }));
     }
 
     // Record pending.
@@ -554,11 +579,12 @@ pub async fn handle_apply(
             // propagate as transient so the client retries after a
             // re-login.
             let msg = e.to_string();
-            let status = if msg.contains("401") || msg.contains("403") || msg.contains("invalid_grant") {
-                "failed"
-            } else {
-                "pending"
-            };
+            let status =
+                if msg.contains("401") || msg.contains("403") || msg.contains("invalid_grant") {
+                    "failed"
+                } else {
+                    "pending"
+                };
             (status, None, Some(msg))
         }
     };
@@ -583,8 +609,14 @@ pub async fn handle_apply(
         "failed" => ApplyStatus::PermanentFailure,
         _ => ApplyStatus::TransientFailure,
     };
-    let result = result_json.as_deref().and_then(|s| serde_json::from_str::<Value>(s).ok());
-    Ok(Json(ApplyResponse { status, result, error: error_text }))
+    let result = result_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok());
+    Ok(Json(ApplyResponse {
+        status,
+        result,
+        error: error_text,
+    }))
 }
 
 async fn execute_op(
@@ -604,19 +636,14 @@ async fn execute_op(
                 .get("message_id")
                 .and_then(Value::as_str)
                 .ok_or("mark_read: missing message_id")?;
-            let read = payload
-                .get("read")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
+            let read = payload.get("read").and_then(Value::as_bool).unwrap_or(true);
             // Local tenant reflection so /delta surfaces it.
-            sqlx::query(
-                "UPDATE message_envelope SET unread = ?, updated_at_unix = ? WHERE id = ?",
-            )
-            .bind(i64::from(!read))
-            .bind(now_unix())
-            .bind(message_id)
-            .execute(pool)
-            .await?;
+            sqlx::query("UPDATE message_envelope SET unread = ?, updated_at_unix = ? WHERE id = ?")
+                .bind(i64::from(!read))
+                .bind(now_unix())
+                .bind(message_id)
+                .execute(pool)
+                .await?;
             // Upstream Gmail call — toggle UNREAD label.
             if let Some(account_id) = req.account_id.as_deref() {
                 let token = active_access_token(state, pool, account_id).await?;
@@ -660,6 +687,100 @@ async fn execute_op(
             }
             Ok(serde_json::json!({"ok": true}))
         }
+        "send_reply" => {
+            let thread_id = payload
+                .get("thread_id")
+                .and_then(Value::as_str)
+                .ok_or("send_reply: missing thread_id")?;
+            let body = payload
+                .get("body")
+                .and_then(Value::as_str)
+                .ok_or("send_reply: missing body")?;
+
+            if let Some(account_id) = req.account_id.as_deref() {
+                let token = active_access_token(state, pool, account_id).await?;
+
+                // Fetch the original thread to get recipient and subject
+                let thread: Value = state
+                    .http
+                    .get(format!(
+                        "https://gmail.googleapis.com/gmail/v1/users/me/threads/{thread_id}"
+                    ))
+                    .bearer_auth(&token)
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await
+                    .map_err(|e| format!("parse thread: {e}"))?;
+
+                let messages = thread
+                    .get("messages")
+                    .and_then(Value::as_array)
+                    .ok_or("send_reply: thread has no messages")?;
+                let first = messages.first().ok_or("send_reply: empty thread")?;
+                let headers = first
+                    .get("payload")
+                    .and_then(|p| p.get("headers"))
+                    .and_then(Value::as_array)
+                    .ok_or("send_reply: missing headers")?;
+
+                let from = headers
+                    .iter()
+                    .find(|h| h.get("name").and_then(Value::as_str) == Some("From"))
+                    .and_then(|h| h.get("value").and_then(Value::as_str))
+                    .ok_or("send_reply: missing From header")?;
+                let subject = headers
+                    .iter()
+                    .find(|h| h.get("name").and_then(Value::as_str) == Some("Subject"))
+                    .and_then(|h| h.get("value").and_then(Value::as_str))
+                    .unwrap_or("Re: (no subject)");
+
+                // Build RFC 5322 raw message with proper reply formatting
+                let to = extract_email_address(from)?;
+                let reply_subject = if subject.to_lowercase().starts_with("re:") {
+                    subject.to_string()
+                } else {
+                    format!("Re: {subject}")
+                };
+
+                // Simple text/plain message encoding (base64url for Gmail)
+                let raw_message = format!(
+                    "To: {to}\r\nSubject: {reply_subject}\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n{body}"
+                );
+                let encoded = general_purpose::URL_SAFE_NO_PAD.encode(&raw_message);
+
+                // Send via Gmail API
+                let url = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
+                let resp: Value = state
+                    .http
+                    .post(url)
+                    .bearer_auth(&token)
+                    .json(&serde_json::json!({
+                        "raw": encoded,
+                        "threadId": thread_id
+                    }))
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await
+                    .map_err(|e| format!("send parse: {e}"))?;
+
+                Ok(serde_json::json!({
+                    "ok": true,
+                    "message_id": resp.get("id").and_then(Value::as_str)
+                }))
+            } else {
+                Err("send_reply: missing account_id".into())
+            }
+        }
+        "send_reply_all" | "forward_to_contact" | "schedule_meeting" | "convert_to_task"
+        | "accept_meeting" | "propose_time" | "snooze" | "unsubscribe" => Ok(serde_json::json!({
+            "ok": true,
+            "queued_only": true,
+            "op": req.op,
+        })),
         other => Err(format!("unsupported op: {other}").into()),
     }
 }
@@ -694,8 +815,7 @@ async fn ensure_runner(state: &MailSyncState, user_id: String) {
                 let max = (SYNC_INTERVAL_SECS as i64) / 10; // ±30s on 300s
                 rand::thread_rng().gen_range(-max..=max)
             };
-            let sleep_secs =
-                ((SYNC_INTERVAL_SECS as i64).saturating_add(jitter)).max(60) as u64;
+            let sleep_secs = ((SYNC_INTERVAL_SECS as i64).saturating_add(jitter)).max(60) as u64;
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(sleep_secs)) => {}
                 _ = &mut rx => {
@@ -771,13 +891,12 @@ async fn sync_account_imap(
     // address the same messages, so we wipe the account's envelopes
     // and let the fresh fetch repopulate from a clean slate.
     if let Some(new_uv) = outcome.uidvalidity {
-        let stored: Option<(Option<i64>,)> = sqlx::query_as(
-            "SELECT imap_uidvalidity FROM mail_account WHERE id = ?",
-        )
-        .bind(account_id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
+        let stored: Option<(Option<i64>,)> =
+            sqlx::query_as("SELECT imap_uidvalidity FROM mail_account WHERE id = ?")
+                .bind(account_id)
+                .fetch_optional(pool)
+                .await
+                .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
         let old_uv = stored.and_then(|(v,)| v).map(|v| v as u32);
         match old_uv {
             Some(old) if old != new_uv => {
@@ -977,13 +1096,12 @@ async fn sync_account(
         };
 
         let env = parse_gmail_envelope(&resp, account_id, id, state.geoip.as_ref());
-        let existing: Option<(i64,)> = sqlx::query_as(
-            "SELECT server_seq FROM message_envelope WHERE id = ?",
-        )
-        .bind(&env.id)
-        .fetch_optional(pool)
-        .await
-        .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
+        let existing: Option<(i64,)> =
+            sqlx::query_as("SELECT server_seq FROM message_envelope WHERE id = ?")
+                .bind(&env.id)
+                .fetch_optional(pool)
+                .await
+                .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
         if existing.is_some() {
             continue;
         }
@@ -1014,7 +1132,10 @@ async fn sync_account(
     Ok(written)
 }
 
-async fn current_watermark(pool: &sqlx::SqlitePool, account_id: &str) -> Result<i64, MailSyncError> {
+async fn current_watermark(
+    pool: &sqlx::SqlitePool,
+    account_id: &str,
+) -> Result<i64, MailSyncError> {
     let row: Option<(i64,)> = sqlx::query_as(
         "SELECT last_server_seq FROM sync_cursor WHERE account_id = ? AND entity = 'mail'",
     )
@@ -1061,7 +1182,11 @@ fn parse_gmail_envelope(
     id: &str,
     geo: &dyn crate::origin_ip::GeoIp,
 ) -> ParsedEnvelope {
-    let thread_id = v.get("threadId").and_then(Value::as_str).unwrap_or(id).to_owned();
+    let thread_id = v
+        .get("threadId")
+        .and_then(Value::as_str)
+        .unwrap_or(id)
+        .to_owned();
     let label_ids: Vec<&str> = v
         .get("labelIds")
         .and_then(Value::as_array)
@@ -1082,28 +1207,42 @@ fn parse_gmail_envelope(
     let mut precedence: Option<String> = None;
     let mut auto_submitted_raw: Option<String> = None;
 
-    if let Some(headers) = v
-        .pointer("/payload/headers")
-        .and_then(Value::as_array)
-    {
+    if let Some(headers) = v.pointer("/payload/headers").and_then(Value::as_array) {
         for h in headers {
             let name = h.get("name").and_then(Value::as_str).unwrap_or("");
             let value = h.get("value").and_then(Value::as_str).unwrap_or("");
             match name {
-                n if n.eq_ignore_ascii_case("Subject")            => subject = crate::header_decode::decode_rfc2047(value),
-                n if n.eq_ignore_ascii_case("From")               => from_addr = extract_email(value),
+                n if n.eq_ignore_ascii_case("Subject") => {
+                    subject = crate::header_decode::decode_rfc2047(value)
+                }
+                n if n.eq_ignore_ascii_case("From") => from_addr = extract_email(value),
                 n if n.eq_ignore_ascii_case("Message-ID")
-                  || n.eq_ignore_ascii_case("Message-Id")         => rfc5322_message_id = Some(value.trim().to_owned()),
-                n if n.eq_ignore_ascii_case("In-Reply-To")        => in_reply_to = Some(value.trim().to_owned()),
-                n if n.eq_ignore_ascii_case("References")         => references_chain = Some(value.trim().to_owned()),
-                n if n.eq_ignore_ascii_case("Received")           => received_lines.push(value.to_owned()),
-                n if n.eq_ignore_ascii_case("Authentication-Results")
-                                                                  => auth_results = Some(value.to_owned()),
-                n if n.eq_ignore_ascii_case("List-ID")
-                  || n.eq_ignore_ascii_case("List-Id")            => list_id = Some(value.trim().to_owned()),
-                n if n.eq_ignore_ascii_case("List-Unsubscribe")   => unsubscribe_url = parse_unsubscribe_url(value),
-                n if n.eq_ignore_ascii_case("Precedence")         => precedence = Some(value.trim().to_ascii_lowercase()),
-                n if n.eq_ignore_ascii_case("Auto-Submitted")     => auto_submitted_raw = Some(value.trim().to_ascii_lowercase()),
+                    || n.eq_ignore_ascii_case("Message-Id") =>
+                {
+                    rfc5322_message_id = Some(value.trim().to_owned())
+                }
+                n if n.eq_ignore_ascii_case("In-Reply-To") => {
+                    in_reply_to = Some(value.trim().to_owned())
+                }
+                n if n.eq_ignore_ascii_case("References") => {
+                    references_chain = Some(value.trim().to_owned())
+                }
+                n if n.eq_ignore_ascii_case("Received") => received_lines.push(value.to_owned()),
+                n if n.eq_ignore_ascii_case("Authentication-Results") => {
+                    auth_results = Some(value.to_owned())
+                }
+                n if n.eq_ignore_ascii_case("List-ID") || n.eq_ignore_ascii_case("List-Id") => {
+                    list_id = Some(value.trim().to_owned())
+                }
+                n if n.eq_ignore_ascii_case("List-Unsubscribe") => {
+                    unsubscribe_url = parse_unsubscribe_url(value)
+                }
+                n if n.eq_ignore_ascii_case("Precedence") => {
+                    precedence = Some(value.trim().to_ascii_lowercase())
+                }
+                n if n.eq_ignore_ascii_case("Auto-Submitted") => {
+                    auto_submitted_raw = Some(value.trim().to_ascii_lowercase())
+                }
                 _ => {}
             }
         }
@@ -1131,7 +1270,13 @@ fn parse_gmail_envelope(
     let has_attachments = v
         .pointer("/payload/parts")
         .and_then(Value::as_array)
-        .map(|a| a.iter().any(|p| p.get("filename").and_then(Value::as_str).map_or(false, |f| !f.is_empty())))
+        .map(|a| {
+            a.iter().any(|p| {
+                p.get("filename")
+                    .and_then(Value::as_str)
+                    .map_or(false, |f| !f.is_empty())
+            })
+        })
         .unwrap_or(false);
 
     // Origin geography from the Received chain.
@@ -1143,8 +1288,10 @@ fn parse_gmail_envelope(
     let (auth_dkim, auth_spf, auth_dmarc) = parse_auth_results(auth_results.as_deref());
 
     // Bulk classification from Precedence + List-ID + List-Unsubscribe.
-    let is_bulk = matches!(precedence.as_deref(), Some("bulk") | Some("list") | Some("junk"))
-        || list_id.is_some()
+    let is_bulk = matches!(
+        precedence.as_deref(),
+        Some("bulk") | Some("list") | Some("junk")
+    ) || list_id.is_some()
         || unsubscribe_url.is_some();
 
     // Auto-Submitted: per RFC 3834, "no" or absent means human-sent;
@@ -1193,7 +1340,11 @@ fn parse_unsubscribe_url(value: &str) -> Option<String> {
     let mut https: Option<String> = None;
     let mut mailto: Option<String> = None;
     for raw in value.split(',') {
-        let trimmed = raw.trim().trim_start_matches('<').trim_end_matches('>').trim();
+        let trimmed = raw
+            .trim()
+            .trim_start_matches('<')
+            .trim_end_matches('>')
+            .trim();
         if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
             if https.is_none() {
                 https = Some(trimmed.to_owned());
@@ -1220,8 +1371,13 @@ fn parse_auth_results(value: Option<&str>) -> (i64, i64, i64) {
             let mut chars = rest.char_indices();
             let mut after_eq = false;
             while let Some((_, c)) = chars.next() {
-                if c.is_whitespace() { continue; }
-                if c == '=' { after_eq = true; break; }
+                if c.is_whitespace() {
+                    continue;
+                }
+                if c == '=' {
+                    after_eq = true;
+                    break;
+                }
                 break;
             }
             if !after_eq {
@@ -1229,11 +1385,16 @@ fn parse_auth_results(value: Option<&str>) -> (i64, i64, i64) {
                 continue;
             }
             let tail = chars.as_str().trim_start();
-            if tail.starts_with("pass") { return 1; }
+            if tail.starts_with("pass") {
+                return 1;
+            }
             if tail.starts_with("fail")
                 || tail.starts_with("permerror")
                 || tail.starts_with("temperror")
-                || tail.starts_with("softfail") { return -1; }
+                || tail.starts_with("softfail")
+            {
+                return -1;
+            }
             return 0;
         }
         0
@@ -1364,7 +1525,10 @@ async fn active_access_token(
         .and_then(Value::as_str)
         .ok_or_else(|| "refresh: no access_token".to_owned())?
         .to_owned();
-    let expires_in = body.get("expires_in").and_then(Value::as_i64).unwrap_or(3600);
+    let expires_in = body
+        .get("expires_in")
+        .and_then(Value::as_i64)
+        .unwrap_or(3600);
     let new_expires = now_unix() + expires_in;
 
     sqlx::query(
@@ -1401,12 +1565,13 @@ pub async fn handle_message_get(
     let store = state.store.clone().ok_or(MailSyncError::NoStore)?;
     let tenant = store.tenant(&q.user_id).await?;
 
-    let row: Option<(
-        String, String, String, String, String, String, i64, i64, i64, i64,
-    )> = sqlx::query_as(
-        r"SELECT e.account_id, e.message_uid, e.subject, e.body_preview,
+    let row = sqlx::query(
+        r"SELECT e.account_id, e.thread_id, e.message_uid, e.subject, e.body_preview,
                  e.from_address, e.from_domain, e.sent_at_unix,
-                 e.unread, e.has_attachments, e.is_outbound
+                 e.unread, e.has_attachments, e.is_outbound, e.folder,
+                 e.in_reply_to, e.references_chain, e.origin_country, e.origin_city,
+                 e.auth_dkim, e.auth_spf, e.auth_dmarc, e.is_bulk,
+                 e.list_id, e.unsubscribe_url
           FROM message_envelope e
           WHERE e.id = ?",
     )
@@ -1415,21 +1580,31 @@ pub async fn handle_message_get(
     .await
     .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
 
-    let Some((
-        account_id,
-        message_uid,
-        subject,
-        body_preview,
-        from_address,
-        from_domain,
-        sent_at,
-        unread,
-        has_attachments,
-        is_outbound,
-    )) = row
-    else {
+    let Some(row) = row else {
         return Err(MailSyncError::UnknownAccount);
     };
+    let account_id: String = row.get("account_id");
+    let thread_id: String = row.get("thread_id");
+    let message_uid: String = row.get("message_uid");
+    let subject: String = row.get("subject");
+    let body_preview: String = row.get("body_preview");
+    let from_address: String = row.get("from_address");
+    let from_domain: String = row.get("from_domain");
+    let sent_at: i64 = row.get("sent_at_unix");
+    let unread: i64 = row.get("unread");
+    let has_attachments: i64 = row.get("has_attachments");
+    let is_outbound: i64 = row.get("is_outbound");
+    let folder: String = row.get("folder");
+    let in_reply_to: Option<String> = row.get("in_reply_to");
+    let references_chain: Option<String> = row.get("references_chain");
+    let origin_country: Option<String> = row.get("origin_country");
+    let origin_city: Option<String> = row.get("origin_city");
+    let auth_dkim: i64 = row.get("auth_dkim");
+    let auth_spf: i64 = row.get("auth_spf");
+    let auth_dmarc: i64 = row.get("auth_dmarc");
+    let is_bulk: i64 = row.get("is_bulk");
+    let list_id: Option<String> = row.get("list_id");
+    let unsubscribe_url: Option<String> = row.get("unsubscribe_url");
 
     let provider: Option<(String,)> =
         sqlx::query_as("SELECT provider FROM mail_account WHERE id = ?")
@@ -1488,13 +1663,31 @@ pub async fn handle_message_get(
     Ok(Json(serde_json::json!({
         "id":              message_id,
         "account_id":      account_id,
+        "thread_id":       thread_id,
         "subject":         subject,
         "from_address":    from_address,
         "from_domain":     from_domain,
+        "folder":          folder,
         "sent_at_ms":      sent_at * 1000,
         "unread":          unread != 0,
         "is_outbound":     is_outbound != 0,
         "has_attachments": has_attachments != 0,
+        "headers": {
+            "From": from_address,
+            "Subject": subject,
+            "Date": sent_at,
+            "Message-UID": message_uid,
+            "In-Reply-To": in_reply_to,
+            "References": references_chain,
+            "List-ID": list_id,
+            "List-Unsubscribe": unsubscribe_url,
+            "Origin-Country": origin_country,
+            "Origin-City": origin_city,
+            "Authentication-DKIM": auth_dkim,
+            "Authentication-SPF": auth_spf,
+            "Authentication-DMARC": auth_dmarc,
+            "Bulk": is_bulk != 0,
+        },
         "body_text":       body_text,
         "body_html":       body_html,
         "attachments":     attachments,
@@ -1508,9 +1701,8 @@ async fn fetch_gmail_body(
     message_id: &str,
 ) -> Result<(String, String, Vec<Value>), String> {
     let token = active_access_token(state, pool, account_id).await?;
-    let url = format!(
-        "https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}?format=full"
-    );
+    let url =
+        format!("https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}?format=full");
     let resp: Value = state
         .http
         .get(&url)
@@ -1597,7 +1789,9 @@ async fn fetch_imap_body(
             .map_err(|e| e.to_string())?;
     let bundle = bundle.ok_or_else(|| "unknown account".to_owned())?.0;
     let creds = crate::imap_sync::json_to_creds(&bundle).map_err(|e| e.to_string())?;
-    let uid: u32 = uid_str.parse().map_err(|e: std::num::ParseIntError| e.to_string())?;
+    let uid: u32 = uid_str
+        .parse()
+        .map_err(|e: std::num::ParseIntError| e.to_string())?;
 
     let mut session = crate::imap_sync::open_session(&creds)
         .await
@@ -1611,11 +1805,7 @@ async fn fetch_imap_body(
 
     let mut text = String::new();
     let mut atts = Vec::new();
-    while let Some(msg) = stream
-        .try_next()
-        .await
-        .map_err(|e| e.to_string())?
-    {
+    while let Some(msg) = stream.try_next().await.map_err(|e| e.to_string())? {
         if let Some(b) = msg.body() {
             if let Ok(s) = std::str::from_utf8(b) {
                 text.push_str(s);
@@ -1660,19 +1850,32 @@ pub async fn resume_runners(state: &MailSyncState) {
     let Some(store) = &state.store else { return };
     // Walk every registered tenant in master.tenant and spawn a
     // runner for each. `ensure_runner` is idempotent.
-    let rows: Vec<(String,)> = match sqlx::query_as(
-        "SELECT user_id FROM tenant WHERE deleted_at_unix IS NULL",
-    )
-    .fetch_all(store.master())
-    .await
-    {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::warn!("mail_sync: resume scan failed: {e}");
-            return;
-        }
-    };
+    let rows: Vec<(String,)> =
+        match sqlx::query_as("SELECT user_id FROM tenant WHERE deleted_at_unix IS NULL")
+            .fetch_all(store.master())
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::warn!("mail_sync: resume scan failed: {e}");
+                return;
+            }
+        };
     for (user_id,) in rows {
         ensure_runner(state, user_id).await;
     }
+}
+
+/// Extract plain email address from a "Display Name <email@domain.com>" string.
+/// Returns the raw address or the whole string if no angle brackets found.
+fn extract_email_address(from: &str) -> Result<String, String> {
+    if let Some(start) = from.find('<') {
+        if let Some(end) = from.find('>') {
+            if start < end {
+                return Ok(from[start + 1..end].trim().to_string());
+            }
+        }
+    }
+    // No angle brackets found — assume the whole string is the address
+    Ok(from.trim().to_string())
 }

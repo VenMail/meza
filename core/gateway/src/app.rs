@@ -15,16 +15,16 @@ use mezaam_companion::{Companion, ResurfacingState};
 use mezaam_growth::engine::GrowthLlm;
 use mezaam_growth::persona::WikipediaClient;
 use mezaam_memory::MemoryStore;
-use mezaam_proactive::engine::ProactiveLlm;
 use mezaam_outreach::OutreachEngine;
+use mezaam_proactive::engine::ProactiveLlm;
 use mezaam_recovery::{AttemptLedger, SocialRecoveryFlow, TrusteeStore};
 use mezaam_relationships::{EmergentScheduler, InteractionSource};
 use mezaam_router::Router;
 
 use crate::{
-    attachments, autonomous, briefings, calendar, digest, growth, health, imap, mail_ingest, mail_sync, mailmap, m5,
-    memory, notification, oauth_google, oauth_venmail, opportunities, outreach, recovery,
-    relationships, search, skills, soul, stt_relay, tovbase, triage, tts_relay, turn,
+    attachments, autonomous, briefings, calendar, digest, growth, health, imap, m5, mail_ingest,
+    mail_sync, mailmap, memory, notification, oauth_google, oauth_venmail, opportunities, outreach,
+    recovery, relationships, search, skills, soul, stt_relay, tovbase, triage, tts_relay, turn,
 };
 
 /// Shared handler state. All handles are `Arc`-cheap to clone; the app
@@ -143,7 +143,10 @@ pub fn build_app(state: AppState) -> AxumRouter {
         // Mail Memory Map + proactive suggestion loop.
         .route("/v1/mailmap/refresh", post(mailmap::handle_refresh))
         .route("/v1/proactive/tick", post(mailmap::handle_tick))
-        .route("/v1/proactive/suggestions", post(mailmap::handle_suggestions))
+        .route(
+            "/v1/proactive/suggestions",
+            post(mailmap::handle_suggestions),
+        )
         .route(
             "/v1/proactive/suggestions/:id/act",
             post(mailmap::handle_act),
@@ -263,8 +266,14 @@ pub fn build_app(state: AppState) -> AxumRouter {
         .route("/v1/opportunities/get", post(opportunities::handle_get))
         .route("/v1/opportunities/save", post(opportunities::handle_save))
         // Attachment metadata + blob access.
-        .route("/v1/attachments/presign_put", post(attachments::handle_presign_put))
-        .route("/v1/attachments/presign_get", post(attachments::handle_presign_get))
+        .route(
+            "/v1/attachments/presign_put",
+            post(attachments::handle_presign_put),
+        )
+        .route(
+            "/v1/attachments/presign_get",
+            post(attachments::handle_presign_get),
+        )
         .route("/v1/attachments/confirm", post(attachments::handle_confirm))
         .route("/v1/attachments/upload", post(attachments::handle_upload))
         .route("/v1/attachments/list", post(attachments::handle_list))
@@ -319,25 +328,27 @@ pub(crate) mod tests {
 
     use super::*;
 
+    use crate::growth::{NoopGrowthLlm, NoopWikipedia};
+    use crate::mailmap::NoopProactiveLlm;
     use async_trait::async_trait;
     #[allow(unused_imports)]
     use async_trait::async_trait as _async_trait;
-    use mezaam_cache::{InMemoryExactCache, InMemoryL2Cache, InMemoryL3Cache, RuleBasedClassifier, StaticTemplates};
+    use mezaam_cache::{
+        InMemoryExactCache, InMemoryL2Cache, InMemoryL3Cache, RuleBasedClassifier, StaticTemplates,
+    };
     use mezaam_companion::Companion;
     use mezaam_memory::{InMemoryStore, PersonId};
     use mezaam_outreach::{
         ConsentSource, InMemoryContactHistory, MessageDeliverer, MockDeliverer, OutreachEngine,
     };
     use mezaam_proto::{Channel, ConsentGrant, ConsentGrantId, DataType, UserId};
-    use mezaam_relationships::{
-        EmergentScheduler, InteractionLog, InteractionSource, SchedulerCaps, SchedulerError,
-    };
     use mezaam_recovery::{
         AttemptLedger, InMemoryAttemptLedger, InMemoryTrustees, SocialRecoveryFlow, TrusteeStore,
     };
+    use mezaam_relationships::{
+        EmergentScheduler, InteractionLog, InteractionSource, SchedulerCaps, SchedulerError,
+    };
     use mezaam_router::{MockProvider, Router};
-    use crate::growth::{NoopGrowthLlm, NoopWikipedia};
-    use crate::mailmap::NoopProactiveLlm;
     use parking_lot::RwLock;
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -436,8 +447,7 @@ pub(crate) mod tests {
         }
         let deliverer: Arc<dyn MessageDeliverer> = Arc::new(MockDeliverer::new("test-deliverer"));
         let history = Arc::new(InMemoryContactHistory::new());
-        let outreach =
-            OutreachEngine::new(consent.clone(), history, deliverer);
+        let outreach = OutreachEngine::new(consent.clone(), history, deliverer);
 
         let scheduler = EmergentScheduler::new(SchedulerCaps::default());
         let interactions: Arc<dyn InteractionSource> = Arc::new(EmptyInteractions);
@@ -469,9 +479,7 @@ pub(crate) mod tests {
                 triage: crate::triage::TriageState::new(),
                 digest: crate::digest::DigestState::new(),
                 briefings: crate::briefings::BriefingsState::new(),
-                skills: crate::skills::SkillsState::new(
-                    mezaam_skills::SkillRegistry::new(),
-                ),
+                skills: crate::skills::SkillsState::new(mezaam_skills::SkillRegistry::new()),
                 opportunities: crate::opportunities::OpportunitiesState::new(),
                 attachments: crate::attachments::AttachmentsState::new(),
                 mail_sync: crate::mail_sync::MailSyncState::new(

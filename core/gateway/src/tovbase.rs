@@ -116,7 +116,9 @@ impl TovbaseClient {
             .timeout(Duration::from_secs(6))
             .build()
             .unwrap_or_else(|_| Client::new());
-        let api_key = std::env::var("TOVBASE_API_KEY").ok().filter(|s| !s.is_empty());
+        let api_key = std::env::var("TOVBASE_API_KEY")
+            .ok()
+            .filter(|s| !s.is_empty());
         Self {
             http,
             api_key,
@@ -140,7 +142,11 @@ impl TovbaseClient {
 
         let score: ScoreResponse = self
             .http
-            .get(format!("{}/v1/score/email/{}", self.base, urlencode(&handle)))
+            .get(format!(
+                "{}/v1/score/email/{}",
+                self.base,
+                urlencode(&handle)
+            ))
             .header("X-API-Key", key)
             .send()
             .await

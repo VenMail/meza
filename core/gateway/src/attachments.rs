@@ -44,7 +44,10 @@ pub struct AttachmentsState {
 
 impl AttachmentsState {
     pub fn new() -> Self {
-        Self { store: None, blobs: None }
+        Self {
+            store: None,
+            blobs: None,
+        }
     }
 
     pub fn with_store(mut self, store: Store) -> Self {
@@ -329,13 +332,12 @@ pub async fn handle_stream(
     let blobs = state.blobs.ok_or(AttachmentsError::NoBlobs)?;
 
     let tenant = store.tenant(&user_id).await?;
-    let row: Option<(String, String, String)> = sqlx::query_as(
-        "SELECT filename, content_type, sha256 FROM attachment_meta WHERE id = ?",
-    )
-    .bind(&attachment_id)
-    .fetch_optional(&tenant.pool)
-    .await
-    .map_err(|e| AttachmentsError::Upstream(e.to_string()))?;
+    let row: Option<(String, String, String)> =
+        sqlx::query_as("SELECT filename, content_type, sha256 FROM attachment_meta WHERE id = ?")
+            .bind(&attachment_id)
+            .fetch_optional(&tenant.pool)
+            .await
+            .map_err(|e| AttachmentsError::Upstream(e.to_string()))?;
     let (filename, content_type, sha256) =
         row.ok_or_else(|| AttachmentsError::Invalid("unknown attachment id".into()))?;
 
@@ -386,18 +388,26 @@ pub async fn handle_list(
 ) -> Result<Json<ListResponse>, AttachmentsError> {
     let store = state.store.ok_or(AttachmentsError::NoStore)?;
     let tenant = store.tenant(&req.user_id).await?;
-    let rows: Vec<(String, Option<String>, String, String, i64, String, Option<String>, String)> =
-        sqlx::query_as(
-            r"SELECT id, message_id, filename, content_type, size_bytes, sha256, object_url,
+    let rows: Vec<(
+        String,
+        Option<String>,
+        String,
+        String,
+        i64,
+        String,
+        Option<String>,
+        String,
+    )> = sqlx::query_as(
+        r"SELECT id, message_id, filename, content_type, size_bytes, sha256, object_url,
                      keywords
               FROM attachment_meta
               ORDER BY created_at_unix DESC
               LIMIT ?",
-        )
-        .bind(req.limit.clamp(1, 500))
-        .fetch_all(&tenant.pool)
-        .await
-        .map_err(|e| AttachmentsError::Upstream(e.to_string()))?;
+    )
+    .bind(req.limit.clamp(1, 500))
+    .fetch_all(&tenant.pool)
+    .await
+    .map_err(|e| AttachmentsError::Upstream(e.to_string()))?;
     let attachments = rows
         .into_iter()
         .map(|r| AttachmentView {
@@ -496,6 +506,8 @@ fn validate_sha(s: &str) -> Result<(), AttachmentsError> {
     if s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()) {
         Ok(())
     } else {
-        Err(AttachmentsError::Invalid("sha256 must be 64 hex chars".into()))
+        Err(AttachmentsError::Invalid(
+            "sha256 must be 64 hex chars".into(),
+        ))
     }
 }

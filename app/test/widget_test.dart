@@ -1,30 +1,55 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import 'package:mezaam/main.dart';
+import 'package:mezaam/briefings/briefing_model.dart';
+import 'package:mezaam/briefings/email_exploration_view.dart';
+import 'package:mezaam/companion/meza_character.dart';
+import 'package:mezaam/mail/mail_store.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  testWidgets('briefing email exploration renders cited messages',
+      (WidgetTester tester) async {
+    const card = BriefingCard(
+      id: 'briefing-personal',
+      category: BriefingCategory.personal,
+      headline: 'Two inbox items need attention',
+      spokenLine: 'Two inbox items need attention.',
+      body: 'A compact briefing body.',
+      citedEmailIds: ['mail-1'],
+      diveInPrompts: [],
+      mood: MezaMood.warm,
+    );
+    final envelope = MessageEnvelope(
+      id: 'mail-1',
+      accountId: 'acct-1',
+      threadId: 'thread-1',
+      messageUid: 'uid-1',
+      subject: 'Partnership next steps',
+      bodyPreview: 'Please review the draft terms and send your thoughts.',
+      fromAddress: 'alex@example.com',
+      fromDomain: 'example.com',
+      fromDisplay: 'Alex Morgan',
+      isOutbound: false,
+      unread: true,
+      hasAttachments: false,
+      sentAtMs: DateTime(2026, 5, 1, 9, 30).millisecondsSinceEpoch,
+      serverSeq: 7,
+      authDkim: 1,
+      authSpf: 1,
+      authDmarc: 1,
+    );
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: EmailExplorationView(card: card, envelopes: [envelope]),
+        ),
+      ),
+    );
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('Two inbox items need attention'), findsOneWidget);
+    expect(find.text('Partnership next steps'), findsOneWidget);
+    expect(find.text('Alex Morgan'), findsOneWidget);
+    expect(find.text('Auth passed'), findsOneWidget);
   });
 }

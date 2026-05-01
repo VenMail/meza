@@ -37,9 +37,7 @@ use tokio::net::TcpStream;
 use tokio::sync::Mutex;
 use tokio::time::timeout;
 use tokio_tungstenite::{
-    tungstenite::{
-        handshake::client::generate_key, http::Request as HttpReq, Message as WsMsg,
-    },
+    tungstenite::{handshake::client::generate_key, http::Request as HttpReq, Message as WsMsg},
     MaybeTlsStream, WebSocketStream,
 };
 
@@ -424,11 +422,8 @@ async fn speak_kokoro(
     let mut i = 0;
     while i < pcm.len() {
         // Non-blocking check for cancel
-        if let Ok(Some(Ok(msg))) = tokio::time::timeout(
-            Duration::from_millis(1),
-            client_rx.next(),
-        )
-        .await
+        if let Ok(Some(Ok(msg))) =
+            tokio::time::timeout(Duration::from_millis(1), client_rx.next()).await
         {
             if let Message::Text(t) = msg {
                 let v: serde_json::Value = serde_json::from_str(&t).unwrap_or_default();
@@ -472,13 +467,15 @@ fn decode_mp3_to_pcm_s16_24k(mp3: &[u8]) -> Result<Vec<u8>, String> {
     let mut hint = Hint::new();
     hint.with_extension("mp3");
     let probed = symphonia::default::get_probe()
-        .format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default())
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
         .map_err(|e| format!("probe: {e}"))?;
     let mut format = probed.format;
-    let track = format
-        .default_track()
-        .ok_or("no default track")?
-        .clone();
+    let track = format.default_track().ok_or("no default track")?.clone();
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| format!("codec: {e}"))?;
@@ -565,11 +562,7 @@ fn decode_mp3_to_pcm_s16_24k(mp3: &[u8]) -> Result<Vec<u8>, String> {
 /// Fake viseme timing by stepping graphemes across the total audio
 /// duration. Only used on the Kokoro fallback where no real phoneme
 /// track is available.
-async fn emit_faked_visemes(
-    client_tx: &Arc<Mutex<ClientTx>>,
-    text: &str,
-    pcm_bytes: usize,
-) {
+async fn emit_faked_visemes(client_tx: &Arc<Mutex<ClientTx>>, text: &str, pcm_bytes: usize) {
     let total_ms: u32 = ((pcm_bytes as u64) * 1000 / (24000 * 2)) as u32;
     let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
     if chars.is_empty() || total_ms == 0 {

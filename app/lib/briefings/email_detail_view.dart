@@ -22,7 +22,9 @@ import '../api/providers.dart';
 import '../design/palette.dart';
 import '../design/typography.dart';
 import '../mail/mail_store.dart';
-import 'briefing_model.dart';
+import 'briefing_model.dart' hide RecommendedAction, RecommendedActionKind;
+import 'conversation_view.dart';
+import 'recommended_action_card.dart';
 
 class EmailDetailView extends ConsumerStatefulWidget {
   const EmailDetailView({
@@ -41,6 +43,8 @@ class EmailDetailView extends ConsumerStatefulWidget {
 class _EmailDetailViewState extends ConsumerState<EmailDetailView> {
   Future<Map<String, dynamic>?>? _enrichFuture;
   Future<String?>? _replyFuture;
+  bool?
+      _unreadOverride; // Local state to reflect mark read/unread changes immediately
 
   @override
   void initState() {
@@ -86,6 +90,16 @@ class _EmailDetailViewState extends ConsumerState<EmailDetailView> {
         children: [
           _SenderHeader(envelope: env, enrichFuture: _enrichFuture),
           const SizedBox(height: 20),
+          _ActionBar(
+            envelope: env,
+            isUnread: _unreadOverride ?? env.unread,
+            onToggleRead: (bool newUnread) {
+              setState(() {
+                _unreadOverride = newUnread;
+              });
+            },
+          ),
+          const SizedBox(height: 20),
           _SectionLabel(label: 'Summary'),
           const SizedBox(height: 6),
           Text(
@@ -98,7 +112,11 @@ class _EmailDetailViewState extends ConsumerState<EmailDetailView> {
           const SizedBox(height: 20),
           _SectionLabel(label: 'Recommended reply'),
           const SizedBox(height: 6),
-          _ReplyBlock(replyFuture: _replyFuture),
+          _RecommendedReplyCard(
+            envelope: env,
+            replyFuture: _replyFuture,
+            card: widget.card,
+          ),
           const SizedBox(height: 28),
           _FullEmailButton(envelope: env),
         ],
@@ -410,6 +428,147 @@ class _PlatformChip extends StatelessWidget {
   }
 }
 
+class _ActionBar extends ConsumerWidget {
+  const _ActionBar({
+    required this.envelope,
+    required this.isUnread,
+    required this.onToggleRead,
+  });
+  final MessageEnvelope envelope;
+  final bool isUnread;
+  final ValueChanged<bool> onToggleRead;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Row(
+      children: [
+        _ActionButton(
+          icon: isUnread ? Icons.mark_email_read : Icons.mark_email_unread,
+          label: isUnread ? 'Mark read' : 'Mark unread',
+          onTap: () => _toggleRead(context, ref),
+        ),
+        const SizedBox(width: 12),
+        _ActionButton(
+          icon: Icons.archive_outlined,
+          label: 'Archive',
+          onTap: () => _archive(context, ref),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _toggleRead(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.mediumImpact();
+    final storeAsync = ref.read(mailStoreProvider);
+    final store = storeAsync.asData?.value;
+    if (store == null) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    final newReadState = isUnread; // if currently unread, mark as read (true)
+    try {
+      await store.markRead(
+        messageId: envelope.id,
+        read: newReadState, // true = mark read, false = mark unread
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+      );
+      // Update local state to reflect the toggle
+      onToggleRead(!isUnread);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(isUnread ? 'Marked as read' : 'Marked as unread'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Failed to update: $e'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _archive(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.mediumImpact();
+    final storeAsync = ref.read(mailStoreProvider);
+    final store = storeAsync.asData?.value;
+    if (store == null) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await store.archive(
+        messageId: envelope.id,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text('Archived'),
+          duration: const Duration(seconds: 2),
+          action: SnackBarAction(
+            label: 'Undo',
+            onPressed: () async {
+              await store.undoArchive(messageId: envelope.id);
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Failed to archive: $e'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  const _ActionButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: MezaColors.surfaceRaised,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: MezaColors.inkSubtle.withValues(alpha: 0.15),
+            width: 0.5,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 18, color: MezaColors.inkPrimary),
+            const SizedBox(width: 8),
+            Text(
+              label,
+              style: MezaTypography.labelMedium.copyWith(
+                color: MezaColors.inkPrimary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel({required this.label});
   final String label;
@@ -427,13 +586,37 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-class _ReplyBlock extends StatelessWidget {
-  const _ReplyBlock({required this.replyFuture});
+class _RecommendedReplyCard extends StatefulWidget {
+  const _RecommendedReplyCard({
+    required this.envelope,
+    required this.replyFuture,
+    required this.card,
+  });
+
+  final MessageEnvelope envelope;
   final Future<String?>? replyFuture;
+  final BriefingCard? card;
+
+  @override
+  State<_RecommendedReplyCard> createState() => _RecommendedReplyCardState();
+}
+
+class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
+  bool _skipped = false;
 
   @override
   Widget build(BuildContext context) {
-    if (replyFuture == null) {
+    if (_skipped) {
+      return Text(
+        'Reply suggestion skipped.',
+        style: MezaTypography.bodyLarge.copyWith(
+          color: MezaColors.inkMuted,
+          fontStyle: FontStyle.italic,
+        ),
+      );
+    }
+
+    if (widget.replyFuture == null) {
       return Text(
         'Dive in from a briefing card to get a drafted reply.',
         style: MezaTypography.bodyLarge.copyWith(
@@ -442,8 +625,9 @@ class _ReplyBlock extends StatelessWidget {
         ),
       );
     }
+
     return FutureBuilder<String?>(
-      future: replyFuture,
+      future: widget.replyFuture,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
           return Row(
@@ -464,6 +648,7 @@ class _ReplyBlock extends StatelessWidget {
             ],
           );
         }
+
         final text = (snap.data ?? '').trim();
         if (text.isEmpty) {
           return Text(
@@ -474,26 +659,109 @@ class _ReplyBlock extends StatelessWidget {
             ),
           );
         }
-        return Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: MezaColors.surfaceOverlay,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: MezaColors.inkSubtle.withValues(alpha: 0.15),
-            ),
+
+        return RecommendedActionCard(
+          action: RecommendedAction(
+            kind: RecommendedActionKind.reply,
+            verbLabel: 'Reply to ${widget.envelope.fromAddress}',
+            bodyDraft: text,
+            rationale:
+                'Drafted based on the message context and your relationship history.',
+            confidence: RecommendationConfidence.high,
           ),
-          child: Text(
-            text,
-            style: MezaTypography.bodyLarge.copyWith(
-              color: MezaColors.inkPrimary,
-              height: 1.45,
-            ),
-          ),
+          onSend: (body) async {
+            // Navigate to conversation view with the drafted reply
+            final messenger = ScaffoldMessenger.of(context);
+            try {
+              // Queue the reply via mail store
+              final store = await MailStore.open();
+              await store.enqueueOutbound(
+                accountId: widget.envelope.accountId,
+                op: 'send_reply',
+                payloadJson:
+                    '{"thread_id":"${widget.envelope.threadId}","body":"${_jsonEscape(body)}"}',
+                idempotencyKey:
+                    'reply_${widget.envelope.id}_${DateTime.now().millisecondsSinceEpoch}',
+                nowMs: DateTime.now().millisecondsSinceEpoch,
+              );
+              await store.close();
+              if (mounted) {
+                messenger.showSnackBar(
+                  const SnackBar(content: Text('Reply queued for sending')),
+                );
+              }
+            } catch (e) {
+              if (mounted) {
+                messenger.showSnackBar(
+                  SnackBar(content: Text('Failed to queue reply: $e')),
+                );
+              }
+            }
+          },
+          onEdit: () {
+            // Open conversation view with pre-filled reply
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ConversationView(
+                  subject: widget.envelope.subject,
+                  participants: [
+                    ConversationParticipant(
+                      address: widget.envelope.fromAddress,
+                      displayName: widget.envelope.fromAddress,
+                    ),
+                  ],
+                  messages: [
+                    ConversationMessage(
+                      id: widget.envelope.id,
+                      fromAddress: widget.envelope.fromAddress,
+                      fromDisplay: widget.envelope.fromAddress,
+                      sentAt: DateTime.fromMillisecondsSinceEpoch(
+                          widget.envelope.sentAtMs),
+                      body: widget.envelope.bodyPreview,
+                      isOutbound: false,
+                    ),
+                  ],
+                  onSendReply: (
+                      {required String body,
+                      required List<String> recipients}) async {
+                    final store = await MailStore.open();
+                    await store.enqueueOutbound(
+                      accountId: widget.envelope.accountId,
+                      op: 'send_reply',
+                      payloadJson:
+                          '{"thread_id":"${widget.envelope.threadId}","body":"${_jsonEscape(body)}"}',
+                      idempotencyKey:
+                          'reply_${widget.envelope.id}_${DateTime.now().millisecondsSinceEpoch}',
+                      nowMs: DateTime.now().millisecondsSinceEpoch,
+                    );
+                    await store.close();
+                  },
+                ),
+              ),
+            );
+          },
+          onSkip: () {
+            setState(() => _skipped = true);
+            // Signal to recommendation engine for learning
+            final container = ProviderScope.containerOf(context);
+            final client = container.read(gatewayClientProvider);
+            final userId = container.read(currentUserIdProvider);
+            if (userId.isNotEmpty) {
+              client.analyticsFeedback(
+                userId: userId,
+                action: 'skip_reply_recommendation',
+                contextJson:
+                    '{"message_id": "${widget.envelope.id}", "from": "${widget.envelope.fromAddress}"}',
+              );
+            }
+          },
         );
       },
     );
   }
+
+  static String _jsonEscape(String s) =>
+      s.replaceAll(r'\', r'\\').replaceAll('"', r'\"').replaceAll('\n', r'\n');
 }
 
 class _FullEmailButton extends ConsumerWidget {
@@ -588,7 +856,8 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
         future: _fetchFuture,
         builder: (context, snap) {
           if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+            return const Center(
+                child: CircularProgressIndicator(strokeWidth: 2));
           }
           final data = snap.data;
           final bodyText = ((data?['body_text'] as String?) ?? '').trim();
@@ -597,6 +866,8 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
               .whereType<Map<dynamic, dynamic>>()
               .map((m) => m.cast<String, dynamic>())
               .toList();
+          final headers = ((data?['headers'] as Map?) ?? const {})
+              .map((key, value) => MapEntry('$key', value));
           final body = bodyText.isNotEmpty
               ? bodyText
               : (bodyHtml.isNotEmpty
@@ -611,6 +882,8 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
                   color: MezaColors.inkMuted,
                 ),
               ),
+              const SizedBox(height: 16),
+              _ExpandedActionGrid(envelope: env),
               const SizedBox(height: 12),
               SelectableText(
                 body.isEmpty ? '(no body)' : body,
@@ -619,6 +892,10 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
                   height: 1.55,
                 ),
               ),
+              const SizedBox(height: 24),
+              _SectionLabel(label: 'Mail headers'),
+              const SizedBox(height: 8),
+              _HeaderTable(headers: headers),
               if (attachments.isNotEmpty) ...[
                 const SizedBox(height: 24),
                 _SectionLabel(label: 'Attachments'),
@@ -672,26 +949,25 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
 
   static String _decodeEntities(String s) {
     const named = <String, String>{
-      'amp':   '&',
-      'lt':    '<',
-      'gt':    '>',
-      'quot':  '"',
-      'apos':  "'",
-      'nbsp':  ' ',
+      'amp': '&',
+      'lt': '<',
+      'gt': '>',
+      'quot': '"',
+      'apos': "'",
+      'nbsp': ' ',
       'mdash': '—',
       'ndash': '–',
-      'hellip':'…',
+      'hellip': '…',
       'lsquo': '‘',
       'rsquo': '’',
       'ldquo': '“',
       'rdquo': '”',
-      'bull':  '•',
-      'copy':  '©',
-      'reg':   '®',
+      'bull': '•',
+      'copy': '©',
+      'reg': '®',
       'trade': '™',
     };
-    return s.replaceAllMapped(RegExp(r'&(#x?[0-9a-fA-F]+|[a-zA-Z]+);'),
-        (m) {
+    return s.replaceAllMapped(RegExp(r'&(#x?[0-9a-fA-F]+|[a-zA-Z]+);'), (m) {
       final body = m.group(1)!;
       if (body.startsWith('#x') || body.startsWith('#X')) {
         final n = int.tryParse(body.substring(2), radix: 16);
@@ -715,6 +991,144 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
     return '${dt.year}-$mm-$dd';
   }
 }
+
+class _ExpandedActionGrid extends ConsumerWidget {
+  const _ExpandedActionGrid({required this.envelope});
+  final MessageEnvelope envelope;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
+        _ActionButton(
+          icon: Icons.forward,
+          label: 'Forward',
+          onTap: () => _queue(context, ref, 'forward_to_contact'),
+        ),
+        _ActionButton(
+          icon: Icons.event_available,
+          label: 'Schedule',
+          onTap: () => _queue(context, ref, 'schedule_meeting'),
+        ),
+        _ActionButton(
+          icon: Icons.task_alt,
+          label: 'Task',
+          onTap: () => _queue(context, ref, 'convert_to_task'),
+        ),
+        _ActionButton(
+          icon: Icons.archive_outlined,
+          label: 'Archive',
+          onTap: () => _archive(context, ref),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _queue(BuildContext context, WidgetRef ref, String op) async {
+    HapticFeedback.mediumImpact();
+    final store = ref.read(mailStoreProvider).asData?.value;
+    if (store == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await store.enqueueOutbound(
+      accountId: envelope.accountId,
+      op: op,
+      payloadJson:
+          '{"message_id":"${_escapeJson(envelope.id)}","thread_id":"${_escapeJson(envelope.threadId)}","subject":"${_escapeJson(envelope.subject)}"}',
+      idempotencyKey: '${op}_${envelope.id}_$now',
+      nowMs: now,
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(_queuedLabel(op)),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _archive(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.mediumImpact();
+    final store = ref.read(mailStoreProvider).asData?.value;
+    if (store == null) return;
+    await store.archive(
+      messageId: envelope.id,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Archived'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  String _queuedLabel(String op) {
+    return switch (op) {
+      'forward_to_contact' => 'Forward queued',
+      'schedule_meeting' => 'Meeting action queued',
+      'convert_to_task' => 'Task queued',
+      _ => 'Action queued',
+    };
+  }
+}
+
+class _HeaderTable extends StatelessWidget {
+  const _HeaderTable({required this.headers});
+  final Map<String, Object?> headers;
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = headers.entries
+        .where((entry) => entry.value != null && '${entry.value}'.isNotEmpty)
+        .toList();
+    if (entries.isEmpty) {
+      return Text(
+        'No headers available.',
+        style: MezaTypography.bodyMedium.copyWith(color: MezaColors.inkMuted),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: MezaColors.surfaceRaised,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: MezaColors.inkSubtle.withValues(alpha: 0.15),
+          width: 0.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final entry in entries.take(24)) ...[
+            Text(
+              entry.key,
+              style: MezaTypography.labelSmall.copyWith(
+                color: MezaColors.inkMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 3),
+            SelectableText(
+              '${entry.value}',
+              style: MezaTypography.bodyMedium.copyWith(
+                color: MezaColors.inkPrimary,
+                height: 1.35,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+String _escapeJson(String s) =>
+    s.replaceAll(r'\', r'\\').replaceAll('"', r'\"').replaceAll('\n', r'\n');
 
 class _AttachmentRow extends ConsumerStatefulWidget {
   const _AttachmentRow({required this.att});

@@ -29,7 +29,10 @@ pub struct SynthesisOutput {
 
 impl SynthesisOutput {
     pub fn empty(text: &str) -> Self {
-        Self { paragraph: text.to_owned(), cited_ids: Vec::new() }
+        Self {
+            paragraph: text.to_owned(),
+            cited_ids: Vec::new(),
+        }
     }
 }
 
@@ -45,7 +48,9 @@ pub async fn run_pass4_personal(
     llm: &dyn LlmProvider,
 ) -> Result<SynthesisOutput, BriefingsError> {
     if batch.is_empty() {
-        return Ok(SynthesisOutput::empty("Nothing notable in personal inbox today."));
+        return Ok(SynthesisOutput::empty(
+            "Nothing notable in personal inbox today.",
+        ));
     }
 
     let mut user = String::new();
@@ -62,8 +67,14 @@ pub async fn run_pass4_personal(
     user.push_str("\nWrite the personal synthesis paragraph now.\n");
 
     let messages = [
-        ChatMessage { role: Role::System, content: PERSONAL_SYSTEM.to_owned() },
-        ChatMessage { role: Role::User,   content: user },
+        ChatMessage {
+            role: Role::System,
+            content: PERSONAL_SYSTEM.to_owned(),
+        },
+        ChatMessage {
+            role: Role::User,
+            content: user,
+        },
     ];
     let resp = llm.complete(&messages).await?;
     Ok(SynthesisOutput {
@@ -96,7 +107,9 @@ pub async fn run_pass5_career(
     llm: &dyn LlmProvider,
 ) -> Result<SynthesisOutput, BriefingsError> {
     if batch.is_empty() {
-        return Ok(SynthesisOutput::empty("Nothing notable in career inbox today."));
+        return Ok(SynthesisOutput::empty(
+            "Nothing notable in career inbox today.",
+        ));
     }
 
     let mut user = String::new();
@@ -113,8 +126,14 @@ pub async fn run_pass5_career(
     user.push_str("\nWrite the career synthesis paragraph now.\n");
 
     let messages = [
-        ChatMessage { role: Role::System, content: CAREER_SYSTEM.to_owned() },
-        ChatMessage { role: Role::User,   content: user },
+        ChatMessage {
+            role: Role::System,
+            content: CAREER_SYSTEM.to_owned(),
+        },
+        ChatMessage {
+            role: Role::User,
+            content: user,
+        },
     ];
     let resp = llm.complete(&messages).await?;
     Ok(SynthesisOutput {
@@ -148,7 +167,9 @@ pub async fn run_pass6_news(
     llm: &dyn LlmProvider,
 ) -> Result<SynthesisOutput, BriefingsError> {
     if batch.is_empty() && link_summary.trim().is_empty() {
-        return Ok(SynthesisOutput::empty("No notable news or world signal today."));
+        return Ok(SynthesisOutput::empty(
+            "No notable news or world signal today.",
+        ));
     }
 
     let mut user = String::new();
@@ -172,8 +193,14 @@ pub async fn run_pass6_news(
     user.push_str("\nWrite the news & interests synthesis paragraph now.\n");
 
     let messages = [
-        ChatMessage { role: Role::System, content: NEWS_SYSTEM.to_owned() },
-        ChatMessage { role: Role::User,   content: user },
+        ChatMessage {
+            role: Role::System,
+            content: NEWS_SYSTEM.to_owned(),
+        },
+        ChatMessage {
+            role: Role::User,
+            content: user,
+        },
     ];
     let resp = llm.complete(&messages).await?;
     Ok(SynthesisOutput {

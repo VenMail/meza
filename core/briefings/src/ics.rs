@@ -52,7 +52,9 @@ pub fn parse(input: &str) -> Option<IcsEvent> {
 
     for raw in &lines {
         let line = raw.trim_end_matches('\r').trim();
-        if line.is_empty() { continue; }
+        if line.is_empty() {
+            continue;
+        }
 
         // Capture the calendar METHOD before VEVENT opens.
         if !in_event {
@@ -72,26 +74,30 @@ pub fn parse(input: &str) -> Option<IcsEvent> {
             return finalize(event);
         }
 
-        if !in_event { continue; }
+        if !in_event {
+            continue;
+        }
 
-        let Some((name, params, value)) = split_property(line) else { continue };
+        let Some((name, params, value)) = split_property(line) else {
+            continue;
+        };
         match name.to_ascii_uppercase().as_str() {
-            "UID"         => event.uid = Some(value.to_owned()),
-            "SUMMARY"     => event.summary = Some(unescape_text(value)),
+            "UID" => event.uid = Some(value.to_owned()),
+            "SUMMARY" => event.summary = Some(unescape_text(value)),
             "DESCRIPTION" => event.description = Some(unescape_text(value)),
-            "LOCATION"    => event.location = Some(unescape_text(value)),
-            "ORGANIZER"   => {
+            "LOCATION" => event.location = Some(unescape_text(value)),
+            "ORGANIZER" => {
                 if let Some(email) = mailto_address(value) {
                     event.organizer_email = Some(email);
                 }
             }
-            "ATTENDEE"    => {
+            "ATTENDEE" => {
                 if let Some(email) = mailto_address(value) {
                     event.attendee_emails.push(email);
                 }
             }
-            "DTSTART"     => event.start_unix = parse_dt(value, &params),
-            "DTEND"       => event.end_unix = parse_dt(value, &params),
+            "DTSTART" => event.start_unix = parse_dt(value, &params),
+            "DTEND" => event.end_unix = parse_dt(value, &params),
             _ => {}
         }
     }
@@ -155,7 +161,9 @@ fn split_property(line: &str) -> Option<(&str, HashMap<String, String>, &str)> {
 fn mailto_address(value: &str) -> Option<String> {
     let lower = value.to_ascii_lowercase();
     let prefix = "mailto:";
-    if !lower.starts_with(prefix) { return None; }
+    if !lower.starts_with(prefix) {
+        return None;
+    }
     let rest = &value[prefix.len()..];
     Some(rest.trim().to_ascii_lowercase())
 }
@@ -168,7 +176,9 @@ fn mailto_address(value: &str) -> Option<String> {
 /// * `19980118` — date-only ("DATE"); start of day UTC.
 fn parse_dt(value: &str, _params: &HashMap<String, String>) -> Option<i64> {
     let v = value.trim();
-    if v.is_empty() { return None; }
+    if v.is_empty() {
+        return None;
+    }
 
     // Date-only.
     if v.len() == 8 && v.chars().all(|c| c.is_ascii_digit()) {
@@ -200,7 +210,11 @@ fn ymd_hms_to_unix(y: i64, m: u32, d: u32, h: u32, mi: u32, s: u32) -> Option<i6
     }
     // Howard Hinnant's days_from_civil: days since 1970-01-01.
     let y_adj = if m <= 2 { y - 1 } else { y };
-    let era = if y_adj >= 0 { y_adj / 400 } else { (y_adj - 399) / 400 };
+    let era = if y_adj >= 0 {
+        y_adj / 400
+    } else {
+        (y_adj - 399) / 400
+    };
     let yoe = (y_adj - era * 400) as u64;
     let m_u = m as u64;
     let doy = (153 * (if m_u > 2 { m_u - 3 } else { m_u + 9 }) + 2) / 5 + (d as u64) - 1;
@@ -220,7 +234,10 @@ fn unescape_text(s: &str) -> String {
                 Some(';') => out.push(';'),
                 Some(',') => out.push(','),
                 Some('\\') => out.push('\\'),
-                Some(other) => { out.push('\\'); out.push(other); }
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
                 None => out.push('\\'),
             }
         } else {
@@ -246,9 +263,7 @@ pub fn render_for_brief(event: &IcsEvent) -> String {
         .organizer_email
         .as_deref()
         .unwrap_or("(unknown organizer)");
-    format!(
-        "[Calendar invite] {summary} — {start} → {end}, organised by {organizer}"
-    )
+    format!("[Calendar invite] {summary} — {start} → {end}, organised by {organizer}")
 }
 
 fn format_iso8601_z(unix: i64) -> String {
@@ -257,7 +272,11 @@ fn format_iso8601_z(unix: i64) -> String {
     let h = secs / 3600;
     let m = (secs % 3600) / 60;
     let s = secs % 60;
-    let era = if z >= 0 { z / 146_097 } else { (z - 146_096) / 146_097 };
+    let era = if z >= 0 {
+        z / 146_097
+    } else {
+        (z - 146_096) / 146_097
+    };
     let doe = (z - era * 146_097) as u64;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let mut y = yoe as i64 + era * 400;
@@ -265,7 +284,9 @@ fn format_iso8601_z(unix: i64) -> String {
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
-    if mo <= 2 { y += 1; }
+    if mo <= 2 {
+        y += 1;
+    }
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
@@ -324,7 +345,10 @@ END:VEVENT
 END:VCALENDAR
 ";
         let e = parse(raw).expect("parsed");
-        assert_eq!(e.summary.as_deref(), Some("Long description that is folded"));
+        assert_eq!(
+            e.summary.as_deref(),
+            Some("Long description that is folded")
+        );
     }
 
     #[test]

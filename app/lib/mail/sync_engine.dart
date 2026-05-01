@@ -22,6 +22,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../contacts/contact_sync_service.dart';
 import 'mail_store.dart';
 
 /// HTTP surface the sync engine depends on. Implemented in
@@ -80,10 +81,15 @@ class SyncReport {
 }
 
 class SyncEngine {
-  SyncEngine(this._store, this._api);
+  SyncEngine(
+    this._store,
+    this._api, {
+    ContactSyncService? contactSync,
+  }) : _contactSync = contactSync;
 
   final MailStore _store;
   final MailApi _api;
+  final ContactSyncService? _contactSync;
 
   /// Run one full sync cycle for [accountId]: pull first so local reads
   /// reflect the freshest state, then push any queued writes. Returns a
@@ -114,16 +120,19 @@ class SyncEngine {
       return const SyncReport();
     }
 
-    await _store.upsertMessages(batch.envelopes);
-    for (final a in batch.attachments) {
-      await _store.upsertAttachmentMeta(a);
-    }
-    await _store.setSyncCursor(
+    // Resolve sender emails to person IDs if contact sync available
+    final resolvedEnvelopes = await _resolveSenders(batch.envelopes);
+
+    // Atomic transaction: messages + attachments + cursor update
+    // Either all land or none do — prevents inconsistent state on crash
+    await _store.applySyncBatch(
       accountId: accountId,
-      lastServerSeq: batch.highWatermark,
+      messages: resolvedEnvelopes,
+      attachments: batch.attachments,
+      newServerSeq: batch.highWatermark,
       nowMs: DateTime.now().millisecondsSinceEpoch,
     );
-    return SyncReport(pulledEnvelopes: batch.envelopes.length);
+    return SyncReport(pulledEnvelopes: resolvedEnvelopes.length);
   }
 
   Future<SyncReport> _pushPending() async {
@@ -173,6 +182,40 @@ class SyncEngine {
       permanentFailures: permanent,
       lastError: lastError,
     );
+  }
+
+  /// Resolve sender emails to person IDs and display names.
+  /// Enriches envelopes with person_id and resolved_display_name.
+  Future<List<MessageEnvelope>> _resolveSenders(
+    List<MessageEnvelope> envelopes,
+  ) async {
+    if (_contactSync == null) return envelopes;
+
+    final resolved = <MessageEnvelope>[];
+    for (final envelope in envelopes) {
+      // Skip outbound messages
+      if (envelope.isOutbound) {
+        resolved.add(envelope);
+        continue;
+      }
+
+      // Look up person by sender email
+      final personId = await _contactSync.resolveEmail(envelope.fromAddress);
+      if (personId != null) {
+        // Get display name (alias > contact name > email header)
+        final displayName = await _contactSync.getDisplayName(
+          personId,
+          fallback: envelope.fromDisplay,
+        );
+        resolved.add(envelope.copyWith(
+          personId: personId,
+          resolvedDisplayName: displayName,
+        ));
+      } else {
+        resolved.add(envelope);
+      }
+    }
+    return resolved;
   }
 }
 

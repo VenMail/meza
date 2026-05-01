@@ -57,10 +57,10 @@ pub enum CalendarError {
 impl axum::response::IntoResponse for CalendarError {
     fn into_response(self) -> axum::response::Response {
         let s = match &self {
-            Self::NoStore        => StatusCode::SERVICE_UNAVAILABLE,
+            Self::NoStore => StatusCode::SERVICE_UNAVAILABLE,
             Self::UnknownAccount => StatusCode::NOT_FOUND,
-            Self::Invalid(_)     => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::Upstream(_)    => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Upstream(_) => StatusCode::INTERNAL_SERVER_ERROR,
         };
         (s, Json(json!({"error": self.to_string()}))).into_response()
     }
@@ -164,10 +164,7 @@ pub async fn handle_insert(
             .and_then(Value::as_str)
             .unwrap_or(&ical_uid)
             .to_owned(),
-        html_link: v
-            .get("htmlLink")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
+        html_link: v.get("htmlLink").and_then(Value::as_str).map(str::to_owned),
         idempotent_replay: false,
     }))
 }
@@ -212,7 +209,9 @@ fn build_event_body(req: &InsertRequest, ical_uid: &str) -> Value {
 pub fn stable_icaluid(account_id: &str, mail_id: Option<&str>, start_unix: i64) -> String {
     let mut h = Hasher::new();
     h.update(account_id.as_bytes());
-    if let Some(m) = mail_id { h.update(m.as_bytes()); }
+    if let Some(m) = mail_id {
+        h.update(m.as_bytes());
+    }
     h.update(&start_unix.to_le_bytes());
     let digest = h.finalize();
     let hex = digest.to_hex();
@@ -228,7 +227,11 @@ fn unix_to_rfc3339_z(unix: i64) -> String {
     let h = secs / 3600;
     let m = (secs % 3600) / 60;
     let s = secs % 60;
-    let era = if z >= 0 { z / 146_097 } else { (z - 146_096) / 146_097 };
+    let era = if z >= 0 {
+        z / 146_097
+    } else {
+        (z - 146_096) / 146_097
+    };
     let doe = (z - era * 146_097) as u64;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let mut y = yoe as i64 + era * 400;
@@ -236,7 +239,9 @@ fn unix_to_rfc3339_z(unix: i64) -> String {
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let mo = if mp < 10 { mp + 3 } else { mp - 9 };
-    if mo <= 2 { y += 1; }
+    if mo <= 2 {
+        y += 1;
+    }
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
