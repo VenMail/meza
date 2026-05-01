@@ -133,9 +133,9 @@ class _FirstMomentState extends State<FirstMoment> {
 
   static MezaMood _mezaMoodFor(_Step step) {
     return switch (step) {
-      _Step.invite    => MezaMood.curious,
+      _Step.invite => MezaMood.curious,
       _Step.capturing => MezaMood.focused,
-      _Step.reflect   => MezaMood.warm,
+      _Step.reflect => MezaMood.warm,
     };
   }
 }
@@ -173,8 +173,7 @@ class _InvitePanel extends StatelessWidget {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(999),
               ),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
             ),
             child: const Text("i'm ready"),
           ),
@@ -340,7 +339,9 @@ class _CapturePanelState extends ConsumerState<_CapturePanel> {
             // Status overlay: "Recording…" / "Transcribing…"
             if (_statusText.isNotEmpty)
               Positioned(
-                left: 20, right: 74, top: 22,
+                left: 20,
+                right: 74,
+                top: 22,
                 child: IgnorePointer(
                   child: Text(
                     _statusText,
@@ -355,7 +356,9 @@ class _CapturePanelState extends ConsumerState<_CapturePanel> {
                 ),
               ),
             Positioned(
-              right: 14, top: 14, bottom: 14,
+              right: 14,
+              top: 14,
+              bottom: 14,
               child: _MicButton(
                 state: _recordState,
                 available: _micReady,
@@ -381,7 +384,7 @@ class _CapturePanelState extends ConsumerState<_CapturePanel> {
             else
               const Spacer(),
             ElevatedButton(
-              onPressed: _hasText && !busy ? widget.onSubmit : null,
+              onPressed: !busy ? widget.onSubmit : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: MezaColors.accentEmerald,
                 foregroundColor: MezaColors.surfaceVoid,
@@ -433,7 +436,8 @@ class _MicButton extends StatelessWidget {
       onTapCancel: recording ? () => onStop() : null,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        width: 48, height: 48,
+        width: 48,
+        height: 48,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: bgColor,

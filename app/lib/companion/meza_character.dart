@@ -26,6 +26,7 @@
 //     + `rootBundle.load` + `StateMachineController.fromArtboard`
 //     integration shape.
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -45,35 +46,35 @@ import 'meza_visemes.dart';
 /// Eleven moods. 0..8 are the original set; 9..10 are for speech states.
 /// The ID is the number the Rive state machine reads from its `mood` input.
 enum MezaMood {
-  idle,       // 0
-  curious,    // 1
-  thinking,   // 2
-  warm,       // 3
-  alert,      // 4
-  shy,        // 5
-  sleepy,     // 6
-  delighted,  // 7
-  focused,    // 8
+  idle, // 0
+  curious, // 1
+  thinking, // 2
+  warm, // 3
+  alert, // 4
+  shy, // 5
+  sleepy, // 6
+  delighted, // 7
+  focused, // 8
 
   /// VAD listening — user is speaking. Head tilts forward/down encouragingly,
   /// like a good listener leaning in. Faster breath; eager body-language.
-  listening,  // 9
+  listening, // 9
 
   /// Excited — Meza is actively speaking something lively (cloud TTS on).
   /// High energy, bright glow, slight bounce. Efficient-servant personality.
-  excited,    // 10
+  excited, // 10
 
   /// Remembering — memory card rises, screen warms. Slow, contemplative breath.
   remembering, // 11
 
   /// Forgetting — screen desaturates, haptic sweep. Very slow, minimal motion.
-  forgetting,  // 12
+  forgetting, // 12
 
   /// Drafting outreach — person avatar joins Meza's orb. Warm, engaged presence.
   draftingOutreach, // 13
 
   /// Quiet — inactive, minimal motion. Single word of time/weather.
-  quiet,       // 14
+  quiet, // 14
 }
 
 enum MezaReaction { poke, squeeze, giggle, startle, acknowledge }
@@ -228,11 +229,12 @@ class _MezaCharacterState extends State<MezaCharacter>
 
   /// Guards so we only call repeat() / animateTo() on a transition,
   /// not on every notifyListeners tick.
-  bool _listenBobActive     = false;
+  bool _listenBobActive = false;
   bool _processingPulseActive = false;
 
   Offset _gazeCurrent = Offset.zero;
   Offset _gazeTargetPx = Offset.zero;
+  Timer? _blinkTimer;
   Offset _panDelta = Offset.zero;
 
   Viseme _visemeFrom = Viseme.rest;
@@ -277,45 +279,57 @@ class _MezaCharacterState extends State<MezaCharacter>
       rate: _breathingRateFor(widget.mood),
     )..start();
     _blink = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 180),
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
     );
     _poke = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 320),
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
     );
     _squeeze = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 520),
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
     );
     _giggle = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 720),
+      vsync: this,
+      duration: const Duration(milliseconds: 720),
     );
     _startle = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 420),
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
     );
     _ack = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 520),
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
     );
     _gazeSpring = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 320),
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
     )..addListener(_updateGaze);
     _tuckAnim = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 280),
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
     );
     _visemeAnim = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 80),
+      vsync: this,
+      duration: const Duration(milliseconds: 80),
     );
 
     // ── Speech-state controllers ─────────────────────────────────────────
     // Repeat controllers are started/stopped in _onControllerTick rather
     // than here so they only run when actually needed.
     _listenBob = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 450),
+      vsync: this,
+      duration: const Duration(milliseconds: 450),
     );
     _processingPulse = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 900),
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
     );
     // One-shot spring bounce for the excited mood.
     _excitedBounce = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 580),
+      vsync: this,
+      duration: const Duration(milliseconds: 580),
     );
 
     widget.controller?.addListener(_onControllerTick);
@@ -369,7 +383,8 @@ class _MezaCharacterState extends State<MezaCharacter>
 
   void _scheduleNextBlink() {
     final gap = 2200 + math.Random().nextInt(3800);
-    Future<void>.delayed(Duration(milliseconds: gap), () {
+    _blinkTimer?.cancel();
+    _blinkTimer = Timer(Duration(milliseconds: gap), () {
       if (!mounted) return;
       _blink.forward(from: 0).whenComplete(() => _blink.reverse());
       _riveInputs?.blink?.fire();
@@ -397,9 +412,7 @@ class _MezaCharacterState extends State<MezaCharacter>
     if (r != null) _playReaction(r);
 
     final look = widget.controller?.lookTarget;
-    _gazeTargetPx = look == null
-        ? Offset.zero
-        : _lookTargetToEyeOffset(look);
+    _gazeTargetPx = look == null ? Offset.zero : _lookTargetToEyeOffset(look);
     if (!_gazeSpring.isAnimating) _gazeSpring.forward(from: 0);
     _riveInputs?.lookX?.value =
         (_gazeTargetPx.dx / (widget.size * 0.04)).clamp(-1.0, 1.0);
@@ -496,10 +509,21 @@ class _MezaCharacterState extends State<MezaCharacter>
   @override
   void dispose() {
     widget.controller?.removeListener(_onControllerTick);
+    _blinkTimer?.cancel();
     for (final c in [
-      _breath, _blink, _poke, _squeeze, _giggle, _startle,
-      _ack, _gazeSpring, _tuckAnim, _visemeAnim,
-      _listenBob, _processingPulse, _excitedBounce,
+      _breath,
+      _blink,
+      _poke,
+      _squeeze,
+      _giggle,
+      _startle,
+      _ack,
+      _gazeSpring,
+      _tuckAnim,
+      _visemeAnim,
+      _listenBob,
+      _processingPulse,
+      _excitedBounce,
     ]) {
       c.dispose();
     }
@@ -527,83 +551,83 @@ class _MezaCharacterState extends State<MezaCharacter>
       //                 fit: BoxFit.contain)
       //     : AnimatedBuilder(...)
       child: AnimatedBuilder(
-              animation: Listenable.merge([
-                _breath, _blink, _poke, _squeeze, _giggle, _startle,
-                _ack, _tuckAnim, _visemeAnim,
-                _listenBob, _processingPulse, _excitedBounce,
-              ]),
-              builder: (_, __) {
-                final breathT = Curves.easeInOutSine.transform(_breath.value);
-                final breathAmp = profile.breathAmplitudePx * breathT;
-                final squint = 1.0 - _blink.value;
-                final pokePop = _triangleEase(_poke.value) * 0.06;
-                final squeezeAmt = _triangleEase(_squeeze.value);
-                final giggleBounce = _giggleCurve(_giggle.value);
-                final startlePulse = _triangleEase(_startle.value);
-                final ackBreath = _ack.value;
-                final visemeT = Curves.easeOutCubic
-                    .transform(_visemeAnim.value);
-                final mouthShape = VisemeShape.lerp(
-                  VisemeShape.of(_visemeFrom),
-                  VisemeShape.of(_visemeTo),
-                  visemeT,
-                );
-                final tuckT = Curves.easeOutCubic
-                    .transform(_tuckAnim.value);
+        animation: Listenable.merge([
+          _breath,
+          _blink,
+          _poke,
+          _squeeze,
+          _giggle,
+          _startle,
+          _ack,
+          _tuckAnim,
+          _visemeAnim,
+          _listenBob,
+          _processingPulse,
+          _excitedBounce,
+        ]),
+        builder: (_, __) {
+          final breathT = Curves.easeInOutSine.transform(_breath.value);
+          final breathAmp = profile.breathAmplitudePx * breathT;
+          final squint = 1.0 - _blink.value;
+          final pokePop = _triangleEase(_poke.value) * 0.06;
+          final squeezeAmt = _triangleEase(_squeeze.value);
+          final giggleBounce = _giggleCurve(_giggle.value);
+          final startlePulse = _triangleEase(_startle.value);
+          final ackBreath = _ack.value;
+          final visemeT = Curves.easeOutCubic.transform(_visemeAnim.value);
+          final mouthShape = VisemeShape.lerp(
+            VisemeShape.of(_visemeFrom),
+            VisemeShape.of(_visemeTo),
+            visemeT,
+          );
+          final tuckT = Curves.easeOutCubic.transform(_tuckAnim.value);
 
-                // ── Speech-state animation values ──────────────────────────
-                // Listen bob: amplitude-modulated gentle vertical nod.
-                // Controller oscillates 0→1→0 (eased); VAD amplitude
-                // scales how far the character bobs (max 8 px up).
-                final vadAmp = widget.controller?.vadAmplitude ?? 0.0;
-                final listenBobOffset =
-                    Curves.easeInOutSine.transform(_listenBob.value) *
-                        vadAmp *
-                        8.0;
+          // ── Speech-state animation values ──────────────────────────
+          // Listen bob: amplitude-modulated gentle vertical nod.
+          // Controller oscillates 0→1→0 (eased); VAD amplitude
+          // scales how far the character bobs (max 8 px up).
+          final vadAmp = widget.controller?.vadAmplitude ?? 0.0;
+          final listenBobOffset =
+              Curves.easeInOutSine.transform(_listenBob.value) * vadAmp * 8.0;
 
-                // Processing pulse: gentle scale heartbeat while thinking.
-                final processingScale = 1.0 +
-                    Curves.easeInOutSine.transform(_processingPulse.value) *
-                        0.04;
+          // Processing pulse: gentle scale heartbeat while thinking.
+          final processingScale = 1.0 +
+              Curves.easeInOutSine.transform(_processingPulse.value) * 0.04;
 
-                // Excited bounce: damped spring upward when TTS starts.
-                final exciteT = _excitedBounce.value;
-                final excitedBounceOffset = exciteT == 0.0
-                    ? 0.0
-                    : math.sin(exciteT * math.pi * 2.5) *
-                        math.pow(1.0 - exciteT, 2).toDouble() *
-                        16.0;
+          // Excited bounce: damped spring upward when TTS starts.
+          final exciteT = _excitedBounce.value;
+          final excitedBounceOffset = exciteT == 0.0
+              ? 0.0
+              : math.sin(exciteT * math.pi * 2.5) *
+                  math.pow(1.0 - exciteT, 2).toDouble() *
+                  16.0;
 
-                return CustomPaint(
-                  painter: _MezaPainter(
-                    palette: widget.palette,
-                    profile: profile,
-                    breathAmplitude:
-                        breathAmp + ackBreath * 4 + giggleBounce * 2,
-                    blinkSquint: squint * (1 - startlePulse * 0.7),
-                    reactionScale: 1.0 + pokePop + startlePulse * 0.05,
-                    squeezeX: squeezeAmt * 0.18,
-                    squeezeY: -squeezeAmt * 0.12,
-                    panDx: _panDelta.dx * 0.18,
-                    panDy: _panDelta.dy * 0.18,
-                    gazeOffset: _gazeCurrent,
-                    pupilSharpness: startlePulse +
-                        (widget.mood == MezaMood.alert ? 0.5 : 0) +
-                        ((widget.controller?.alwaysListening ?? false)
-                            ? 1.5
-                            : 0),
-                    mouth: mouthShape,
-                    speakingGlow:
-                        widget.controller?.speaking ?? false ? 0.18 : 0,
-                    tuckDir: _tuckCurrent,
-                    tuckProgress: tuckT,
-                    listenBobOffset: listenBobOffset,
-                    processingScale: processingScale,
-                    excitedBounceOffset: excitedBounceOffset,
-                  ),
-                );
-              },
+          return CustomPaint(
+            painter: _MezaPainter(
+              palette: widget.palette,
+              profile: profile,
+              breathAmplitude: breathAmp + ackBreath * 4 + giggleBounce * 2,
+              blinkSquint: squint * (1 - startlePulse * 0.7),
+              reactionScale: 1.0 + pokePop + startlePulse * 0.05,
+              squeezeX: squeezeAmt * 0.18,
+              squeezeY: -squeezeAmt * 0.12,
+              panDx: _panDelta.dx * 0.18,
+              panDy: _panDelta.dy * 0.18,
+              gazeOffset: _gazeCurrent,
+              pupilSharpness: startlePulse +
+                  (widget.mood == MezaMood.alert ? 0.5 : 0) +
+                  ((widget.controller?.alwaysListening ?? false) ? 1.5 : 0),
+              mouth: mouthShape,
+              speakingGlow: widget.controller?.speaking ?? false ? 0.18 : 0,
+              tuckDir: _tuckCurrent,
+              tuckProgress: tuckT,
+              listenBobOffset: listenBobOffset,
+              processingScale: processingScale,
+              excitedBounceOffset: excitedBounceOffset,
             ),
+          );
+        },
+      ),
     );
 
     if (!widget.interactive) return child;
@@ -627,8 +651,7 @@ class _MezaCharacterState extends State<MezaCharacter>
     );
   }
 
-  static double _triangleEase(double t) =>
-      t < 0.5 ? t * 2 : (1.0 - t) * 2;
+  static double _triangleEase(double t) => t < 0.5 ? t * 2 : (1.0 - t) * 2;
 
   static double _giggleCurve(double t) {
     if (t == 0) return 0;
@@ -641,48 +664,84 @@ class _MezaCharacterState extends State<MezaCharacter>
     switch (m) {
       case MezaMood.idle:
         return const _MoodProfile(
-          breathAmplitudePx: 2, eyeOpen: 0.82, bodyScale: 1.0,
-          eyeXShift: 0, eyeYShift: 0, glow: 0.0,
+          breathAmplitudePx: 2,
+          eyeOpen: 0.82,
+          bodyScale: 1.0,
+          eyeXShift: 0,
+          eyeYShift: 0,
+          glow: 0.0,
         );
       case MezaMood.curious:
         return const _MoodProfile(
-          breathAmplitudePx: 6, eyeOpen: 1.0, bodyScale: 1.04,
-          eyeXShift: 4, eyeYShift: -2, glow: 0.1,
+          breathAmplitudePx: 6,
+          eyeOpen: 1.0,
+          bodyScale: 1.04,
+          eyeXShift: 4,
+          eyeYShift: -2,
+          glow: 0.1,
         );
       case MezaMood.thinking:
         return const _MoodProfile(
-          breathAmplitudePx: 4, eyeOpen: 0.5, bodyScale: 0.97,
-          eyeXShift: 0, eyeYShift: 1, glow: 0.0,
+          breathAmplitudePx: 4,
+          eyeOpen: 0.5,
+          bodyScale: 0.97,
+          eyeXShift: 0,
+          eyeYShift: 1,
+          glow: 0.0,
         );
       case MezaMood.warm:
         return const _MoodProfile(
-          breathAmplitudePx: 5, eyeOpen: 0.62, bodyScale: 1.02,
-          eyeXShift: 0, eyeYShift: -1, glow: 0.28,
+          breathAmplitudePx: 5,
+          eyeOpen: 0.62,
+          bodyScale: 1.02,
+          eyeXShift: 0,
+          eyeYShift: -1,
+          glow: 0.28,
         );
       case MezaMood.alert:
         return const _MoodProfile(
-          breathAmplitudePx: 10, eyeOpen: 1.0, bodyScale: 1.06,
-          eyeXShift: 0, eyeYShift: -3, glow: 0.18,
+          breathAmplitudePx: 10,
+          eyeOpen: 1.0,
+          bodyScale: 1.06,
+          eyeXShift: 0,
+          eyeYShift: -3,
+          glow: 0.18,
         );
       case MezaMood.shy:
         return const _MoodProfile(
-          breathAmplitudePx: 3, eyeOpen: 0.42, bodyScale: 0.92,
-          eyeXShift: -3, eyeYShift: 5, glow: 0.0,
+          breathAmplitudePx: 3,
+          eyeOpen: 0.42,
+          bodyScale: 0.92,
+          eyeXShift: -3,
+          eyeYShift: 5,
+          glow: 0.0,
         );
       case MezaMood.sleepy:
         return const _MoodProfile(
-          breathAmplitudePx: 1, eyeOpen: 0.18, bodyScale: 0.95,
-          eyeXShift: 0, eyeYShift: 3, glow: 0.0,
+          breathAmplitudePx: 1,
+          eyeOpen: 0.18,
+          bodyScale: 0.95,
+          eyeXShift: 0,
+          eyeYShift: 3,
+          glow: 0.0,
         );
       case MezaMood.delighted:
         return const _MoodProfile(
-          breathAmplitudePx: 7, eyeOpen: 0.52, bodyScale: 1.06,
-          eyeXShift: 0, eyeYShift: -2, glow: 0.38,
+          breathAmplitudePx: 7,
+          eyeOpen: 0.52,
+          bodyScale: 1.06,
+          eyeXShift: 0,
+          eyeYShift: -2,
+          glow: 0.38,
         );
       case MezaMood.focused:
         return const _MoodProfile(
-          breathAmplitudePx: 3, eyeOpen: 0.98, bodyScale: 1.0,
-          eyeXShift: 0, eyeYShift: 0, glow: 0.06,
+          breathAmplitudePx: 3,
+          eyeOpen: 0.98,
+          bodyScale: 1.0,
+          eyeXShift: 0,
+          eyeYShift: 0,
+          glow: 0.06,
         );
 
       // ── Speech-state moods ──────────────────────────────────────────────
@@ -691,8 +750,12 @@ class _MezaCharacterState extends State<MezaCharacter>
       // Breath is faster; eyes slightly soft — attentive, not alert.
       case MezaMood.listening:
         return const _MoodProfile(
-          breathAmplitudePx: 8, eyeOpen: 0.85, bodyScale: 1.05,
-          eyeXShift: 0, eyeYShift: 4, glow: 0.05,
+          breathAmplitudePx: 8,
+          eyeOpen: 0.85,
+          bodyScale: 1.05,
+          eyeXShift: 0,
+          eyeYShift: 4,
+          glow: 0.05,
         );
 
       // Excited: Meza is actively speaking — high energy, bright glow,
@@ -700,8 +763,12 @@ class _MezaCharacterState extends State<MezaCharacter>
       // controller on top of this base profile.
       case MezaMood.excited:
         return const _MoodProfile(
-          breathAmplitudePx: 12, eyeOpen: 0.72, bodyScale: 1.08,
-          eyeXShift: 0, eyeYShift: -3, glow: 0.42,
+          breathAmplitudePx: 12,
+          eyeOpen: 0.72,
+          bodyScale: 1.08,
+          eyeXShift: 0,
+          eyeYShift: -3,
+          glow: 0.42,
         );
 
       // ── Companion View moods ─────────────────────────────────────────────
@@ -709,29 +776,45 @@ class _MezaCharacterState extends State<MezaCharacter>
       // Remembering: memory card rises, screen warms. Slow, contemplative breath.
       case MezaMood.remembering:
         return const _MoodProfile(
-          breathAmplitudePx: 3, eyeOpen: 0.5, bodyScale: 0.98,
-          eyeXShift: 0, eyeYShift: 2, glow: 0.15,
+          breathAmplitudePx: 3,
+          eyeOpen: 0.5,
+          bodyScale: 0.98,
+          eyeXShift: 0,
+          eyeYShift: 2,
+          glow: 0.15,
         );
 
       // Forgetting: screen desaturates, haptic sweep. Very slow, minimal motion.
       case MezaMood.forgetting:
         return const _MoodProfile(
-          breathAmplitudePx: 1, eyeOpen: 0.3, bodyScale: 0.94,
-          eyeXShift: 0, eyeYShift: 3, glow: 0.0,
+          breathAmplitudePx: 1,
+          eyeOpen: 0.3,
+          bodyScale: 0.94,
+          eyeXShift: 0,
+          eyeYShift: 3,
+          glow: 0.0,
         );
 
       // Drafting outreach: person avatar joins Meza's orb. Warm, engaged presence.
       case MezaMood.draftingOutreach:
         return const _MoodProfile(
-          breathAmplitudePx: 5, eyeOpen: 0.7, bodyScale: 1.02,
-          eyeXShift: 2, eyeYShift: -1, glow: 0.25,
+          breathAmplitudePx: 5,
+          eyeOpen: 0.7,
+          bodyScale: 1.02,
+          eyeXShift: 2,
+          eyeYShift: -1,
+          glow: 0.25,
         );
 
       // Quiet: inactive, minimal motion. Single word of time/weather.
       case MezaMood.quiet:
         return const _MoodProfile(
-          breathAmplitudePx: 1, eyeOpen: 0.2, bodyScale: 0.92,
-          eyeXShift: 0, eyeYShift: 3, glow: 0.0,
+          breathAmplitudePx: 1,
+          eyeOpen: 0.2,
+          bodyScale: 0.92,
+          eyeXShift: 0,
+          eyeYShift: 3,
+          glow: 0.0,
         );
     }
   }
@@ -774,9 +857,11 @@ class _RiveInputs {
 class _StubNumber {
   double value = 0;
 }
+
 class _StubBool {
   bool value = false;
 }
+
 class _StubTrigger {
   void fire() {}
 }
@@ -812,7 +897,12 @@ class _MoodProfile {
 
   @override
   int get hashCode => Object.hash(
-        breathAmplitudePx, eyeOpen, bodyScale, eyeXShift, eyeYShift, glow,
+        breathAmplitudePx,
+        eyeOpen,
+        bodyScale,
+        eyeXShift,
+        eyeYShift,
+        glow,
       );
 }
 
@@ -892,7 +982,8 @@ class _MezaPainter extends CustomPainter {
         break;
     }
 
-    final baseR = math.min(size.width, size.height) * 0.42 *
+    final baseR = math.min(size.width, size.height) *
+        0.42 *
         profile.bodyScale *
         reactionScale;
     // processingScale breathes the whole body during STT classification.
@@ -947,7 +1038,11 @@ class _MezaPainter extends CustomPainter {
   }
 
   void _drawEyes(
-    Canvas canvas, double cx, double cy, double radius, double alphaMul,
+    Canvas canvas,
+    double cx,
+    double cy,
+    double radius,
+    double alphaMul,
   ) {
     final eyeRx = radius * (0.10 + pupilSharpness * 0.02);
     final eyeRyOpen = radius * 0.16 * profile.eyeOpen;
@@ -1009,7 +1104,11 @@ class _MezaPainter extends CustomPainter {
   }
 
   void _drawMouth(
-    Canvas canvas, double cx, double cy, double radius, double alphaMul,
+    Canvas canvas,
+    double cx,
+    double cy,
+    double radius,
+    double alphaMul,
   ) {
     // Mouth coordinates are fractional relative to radius.
     // Anchor point sits slightly below centre.
@@ -1133,31 +1232,43 @@ class _MezaPainter extends CustomPainter {
     final kx = rx * k;
     final ky = ry * k;
 
-    final top    = Offset(cx,       cy - ry);
-    final right  = Offset(cx + rx,  cy);
-    final bottom = Offset(cx,       cy + ry);
-    final left   = Offset(cx - rx,  cy);
+    final top = Offset(cx, cy - ry);
+    final right = Offset(cx + rx, cy);
+    final bottom = Offset(cx, cy + ry);
+    final left = Offset(cx - rx, cy);
 
     path.moveTo(top.dx, top.dy);
     path.cubicTo(
-      top.dx + kx, top.dy,
-      right.dx, right.dy - ky,
-      right.dx, right.dy,
+      top.dx + kx,
+      top.dy,
+      right.dx,
+      right.dy - ky,
+      right.dx,
+      right.dy,
     );
     path.cubicTo(
-      right.dx, right.dy + ky,
-      bottom.dx + kx, bottom.dy,
-      bottom.dx, bottom.dy,
+      right.dx,
+      right.dy + ky,
+      bottom.dx + kx,
+      bottom.dy,
+      bottom.dx,
+      bottom.dy,
     );
     path.cubicTo(
-      bottom.dx - kx, bottom.dy,
-      left.dx, left.dy + ky,
-      left.dx, left.dy,
+      bottom.dx - kx,
+      bottom.dy,
+      left.dx,
+      left.dy + ky,
+      left.dx,
+      left.dy,
     );
     path.cubicTo(
-      left.dx, left.dy - ky,
-      top.dx - kx, top.dy,
-      top.dx, top.dy,
+      left.dx,
+      left.dy - ky,
+      top.dx - kx,
+      top.dy,
+      top.dx,
+      top.dy,
     );
     path.close();
     return path;
@@ -1166,4 +1277,3 @@ class _MezaPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _MezaPainter old) => true;
 }
-
