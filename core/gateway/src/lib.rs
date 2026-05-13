@@ -28,9 +28,11 @@ pub mod memory_doc;
 pub mod notification;
 pub mod oauth_google;
 pub mod oauth_venmail;
+pub mod openai;
 pub mod opportunities;
 pub mod origin_ip;
 pub mod outreach;
+pub mod planner;
 pub mod recommendations;
 pub mod recovery;
 pub mod relationships;
@@ -45,5 +47,6 @@ pub mod tovbase;
 pub mod triage;
 pub mod tts_relay;
 pub mod turn;
+pub mod understanding;
 
 pub use app::{build_app, AppState};

@@ -122,7 +122,7 @@ class AliasIntentHandler {
       // Heuristic: if first is a single word and second is longer,
       // likely "Alias is Name" format
       if (first.split(' ').length == 1 &&
-          second.split(' ').length >= 1 &&
+          second.split(' ').isNotEmpty &&
           !_looksLikeEmail(second)) {
         return AliasCommand(
           targetName: _titleCase(second),

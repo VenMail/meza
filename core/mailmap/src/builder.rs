@@ -108,7 +108,11 @@ pub fn build(input: &BuildInput) -> MailMemoryMap {
     }
 
     // Sort pending by urgency (highest first), then days_waiting.
-    pending_replies.sort_by(|a, b| b.urgency.cmp(&a.urgency).then(b.days_waiting.cmp(&a.days_waiting)));
+    pending_replies.sort_by(|a, b| {
+        b.urgency
+            .cmp(&a.urgency)
+            .then(b.days_waiting.cmp(&a.days_waiting))
+    });
     // Sort follow-ups by days desc.
     follow_ups.sort_by(|a, b| b.days_since_sent.cmp(&a.days_since_sent));
 
@@ -116,7 +120,8 @@ pub fn build(input: &BuildInput) -> MailMemoryMap {
     let mut cold_contacts = Vec::new();
 
     for c in &input.contacts {
-        let is_overdue = c.cadence_days
+        let is_overdue = c
+            .cadence_days
             .map(|cadence| c.days_since_last_contact > cadence * 2)
             .unwrap_or(c.days_since_last_contact > 90);
 
@@ -258,7 +263,10 @@ mod tests {
             vec![],
         );
         let map = build(&input);
-        assert!(map.follow_ups.is_empty(), "no follow-up for < 2 day old thread");
+        assert!(
+            map.follow_ups.is_empty(),
+            "no follow-up for < 2 day old thread"
+        );
     }
 
     #[test]
@@ -293,7 +301,7 @@ mod tests {
                     from_domain: "a.com".into(),
                     counterparty_label: None,
                     last_user_reply_unix: None,
-                    last_inbound_unix: now - 86_400,  // 1 day → Low
+                    last_inbound_unix: now - 86_400, // 1 day → Low
                     last_outbound_unix: 0,
                 },
                 ThreadInput {

@@ -32,6 +32,8 @@
 //     `docs/runbooks/venmail-oauth-setup.md`.
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
@@ -64,18 +66,36 @@ class GoogleSignInService {
   Future<MailConnectResult> signIn() async {
     try {
       // Step 1-2: ask the gateway for a consent URL.
-      final handle = await oauthClient.startAuthorize();
+      final state = _generateOauthState();
+      final handle = await oauthClient.startAuthorize(state: state);
 
       // Step 3: obtain the authorization code.
       String code;
       if (kIsWeb) {
         // Web: open popup, get code via postMessage.
-        final webCode = await signInWithGooglePopup(handle.authorizationUrl);
-        if (webCode == null || webCode.isEmpty) {
+        final webCallback = await signInWithGooglePopup(
+          handle.authorizationUrl,
+        );
+        if (webCallback == null) {
           return const MailConnectResult.failure(
               'Sign-in cancelled or timed out.');
         }
-        code = webCode;
+        if (webCallback.state != state) {
+          return const MailConnectResult.failure(
+            'Sign-in response did not match this device session. Try again.',
+          );
+        }
+        if (webCallback.error != null) {
+          return MailConnectResult.failure(
+            _explainGoogleError(webCallback.error!, null),
+          );
+        }
+        code = webCallback.code ?? '';
+        if (code.isEmpty) {
+          return const MailConnectResult.failure(
+            'Google returned no authorization code.',
+          );
+        }
       } else {
         // Mobile / desktop: platform auth session.
         final redirectUrl = await FlutterWebAuth2.authenticate(
@@ -89,8 +109,13 @@ class GoogleSignInService {
         final uri = Uri.parse(redirectUrl);
         if (uri.host != _kCallbackHost) {
           return MailConnectResult.failure(
-            "Unexpected redirect: ${uri.host}. If this keeps happening, "
-            "check the Google Cloud console redirect URI.",
+            'Unexpected redirect: ${uri.host}. If this keeps happening, '
+            'check the Google Cloud console redirect URI.',
+          );
+        }
+        if (uri.queryParameters['state'] != state) {
+          return const MailConnectResult.failure(
+            'Sign-in response did not match this device session. Try again.',
           );
         }
         final err = uri.queryParameters['error'];
@@ -112,15 +137,21 @@ class GoogleSignInService {
         code: code,
         verifier: handle.codeVerifier,
       );
+      final email = tokens.email?.trim();
+      if (email == null || email.isEmpty) {
+        return const MailConnectResult.failure(
+          'Google signed in, but did not return the account email. Try again.',
+        );
+      }
 
       // Step 6: persist.
       await this.tokens.write(
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-        email: tokens.email,
-      );
+            accessToken: tokens.accessToken,
+            refreshToken: tokens.refreshToken,
+            email: email,
+          );
 
-      return MailConnectResult.success(tokens.email);
+      return MailConnectResult.success(email);
     } on TimeoutException {
       return const MailConnectResult.failure(
         'The sign-in window timed out. Try again.',
@@ -147,18 +178,24 @@ class GoogleSignInService {
   /// Google call is a server-side concern the gateway owns.)
   Future<void> signOut() => tokens.clear();
 
+  String _generateOauthState() {
+    final rng = Random.secure();
+    final bytes = List<int>.generate(24, (_) => rng.nextInt(256));
+    return base64UrlEncode(bytes).replaceAll('=', '');
+  }
+
   String _explainGoogleError(String err, String? desc) {
     switch (err) {
       case 'access_denied':
         return "Meza didn't get permission to read your mail.";
       case 'redirect_uri_mismatch':
         return "The server's redirect URL isn't registered with "
-               "Google. Ask the admin to add "
-               "https://api.brainpad.me/v1/oauth/google/callback "
-               "to the Google Cloud OAuth client.";
+            'Google. Ask the admin to add '
+            'https://api.brainpad.me/v1/oauth/google/callback '
+            'to the Google Cloud OAuth client.';
       case 'invalid_client':
-        return "The Google client is misconfigured. "
-               "Ask the admin to check the gateway env.";
+        return 'The Google client is misconfigured. '
+            'Ask the admin to check the gateway env.';
       default:
         return desc?.isNotEmpty == true
             ? '$err: $desc'
@@ -172,8 +209,8 @@ class GoogleSignInService {
     }
     if (s.contains('HandshakeException')) {
       return "Couldn't establish a secure connection. Check the "
-             "system time and try again.";
+          'system time and try again.';
     }
-    return "Sign-in failed. Check your connection and try again.";
+    return 'Sign-in failed. Check your connection and try again.';
   }
 }

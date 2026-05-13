@@ -19,6 +19,4 @@ pub mod engine;
 pub mod types;
 
 pub use engine::{tick, EngineError, ProactiveLlm};
-pub use types::{
-    ProactiveSuggestion, SuggestionId, SuggestionKind, SuggestionStatus,
-};
+pub use types::{ProactiveSuggestion, SuggestionId, SuggestionKind, SuggestionStatus};

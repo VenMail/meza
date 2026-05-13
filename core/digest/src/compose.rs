@@ -291,11 +291,7 @@ fn compose_intro(inputs: &DigestInputs, cards: &[Card]) -> String {
     }
     if beats.is_empty() {
         let total = cards.len();
-        beats.push(format!(
-            "{} thing{} to know",
-            number_word(total),
-            s(total)
-        ));
+        beats.push(format!("{} thing{} to know", number_word(total), s(total)));
     }
     format!("{hello} {}.", beats.join(", and "))
 }
@@ -368,7 +364,9 @@ mod tests {
     #[test]
     fn loved_ones_outrank_newsletters() {
         let mut inputs = DigestInputs::default();
-        inputs.verdicts.push(ev(Bucket::Newsletter, "sub", "weekly"));
+        inputs
+            .verdicts
+            .push(ev(Bucket::Newsletter, "sub", "weekly"));
         inputs.verdicts.push(ev(Bucket::LovedOnes, "Mom", "hey"));
         inputs.verdicts.push(ev(Bucket::LovedOnes, "Dad", "pics"));
         inputs.people_gaps.push(PeopleGap {
@@ -384,7 +382,9 @@ mod tests {
     #[test]
     fn commerce_is_dropped_from_digest() {
         let mut inputs = DigestInputs::default();
-        inputs.verdicts.push(ev(Bucket::Commerce, "amazon", "shipped"));
+        inputs
+            .verdicts
+            .push(ev(Bucket::Commerce, "amazon", "shipped"));
         inputs.verdicts.push(ev(Bucket::LovedOnes, "Mom", "hi"));
         inputs.verdicts.push(ev(Bucket::LovedOnes, "Dad", "pics"));
         inputs.people_gaps.push(PeopleGap {
@@ -411,10 +411,7 @@ mod tests {
             days_since_last: 5,
         });
         let d = compose(&inputs).unwrap();
-        assert!(matches!(
-            d.cards[0].intent,
-            CardIntent::DraftReply { .. }
-        ));
+        assert!(matches!(d.cards[0].intent, CardIntent::DraftReply { .. }));
     }
 
     #[test]
@@ -435,4 +432,3 @@ mod tests {
         assert!(d.spoken_intro.starts_with("Good morning, Chi."));
     }
 }
-

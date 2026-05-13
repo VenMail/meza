@@ -24,7 +24,8 @@ use mezaam_router::Router;
 use crate::{
     attachments, autonomous, briefings, calendar, digest, growth, health, imap, m5, mail_ingest,
     mail_sync, mailmap, memory, notification, oauth_google, oauth_venmail, opportunities, outreach,
-    recovery, relationships, search, skills, soul, stt_relay, tovbase, triage, tts_relay, turn,
+    planner, recovery, relationships, search, skills, soul, stt_relay, tovbase, triage, tts_relay,
+    turn, understanding,
 };
 
 /// Shared handler state. All handles are `Arc`-cheap to clone; the app
@@ -64,6 +65,8 @@ pub struct AppState {
     pub skills: skills::SkillsState,
     /// Shared opportunity catalog + per-user save/apply state.
     pub opportunities: opportunities::OpportunitiesState,
+    /// Durable relationship-aware planner + action-plan review queue.
+    pub planner: planner::PlannerState,
     /// Attachment metadata + blob (MinIO / filesystem) access.
     pub attachments: attachments::AttachmentsState,
     /// Gmail ingester — per-user sync loops, delta + apply surface.
@@ -95,6 +98,7 @@ impl axum::extract::FromRef<AppState> for mailmap::MailmapState {
     fn from_ref(s: &AppState) -> Self {
         Self {
             proactive_llm: s.proactive_llm.clone(),
+            store: s.mail_sync.store.clone(),
         }
     }
 }
@@ -189,9 +193,48 @@ pub fn build_app(state: AppState) -> AxumRouter {
         // Fast hybrid email search (full-text + trigram + semantic).
         .route("/v1/search", post(search::handle_search))
         .route("/v1/search/index", post(search::handle_index))
+        .route(
+            "/v1/planner/command_center",
+            post(planner::handle_command_center),
+        )
+        .route(
+            "/v1/planner/thread_draft",
+            post(planner::handle_thread_draft),
+        )
+        .route("/v1/planner/ask", post(planner::handle_ask))
+        .route(
+            "/v1/action-plans/list",
+            post(planner::handle_action_plans_list),
+        )
+        .route(
+            "/v1/action-plans/feedback",
+            post(planner::handle_action_plan_feedback),
+        )
         // Soul profile — persistent model of who the user is.
         .route("/v1/soul/refresh", post(soul::handle_soul_refresh))
         .route("/v1/soul/get", post(soul::handle_soul_get))
+        // Durable understanding: profiles, facts, commitments, corrections.
+        .route(
+            "/v1/understanding/upsert",
+            post(understanding::handle_upsert),
+        )
+        .route("/v1/understanding/list", post(understanding::handle_list))
+        .route(
+            "/v1/understanding/correct",
+            post(understanding::handle_correct),
+        )
+        .route(
+            "/v1/understanding/corrections",
+            post(understanding::handle_corrections),
+        )
+        .route(
+            "/v1/understanding/forget",
+            post(understanding::handle_forget),
+        )
+        .route(
+            "/v1/understanding/hydrate",
+            post(understanding::handle_hydrate),
+        )
         // IMAP auto-detection (Mozilla ISPDB + DNS SRV + provider DB).
         .route("/v1/imap/autoconfig", post(imap::handle_autoconfig))
         // Google OAuth proxy — mezaam.com holds the client_secret.
@@ -284,6 +327,10 @@ pub fn build_app(state: AppState) -> AxumRouter {
         // Mail sync (Gmail ingester).
         .route("/v1/mail/accounts/add", post(mail_sync::handle_account_add))
         .route(
+            "/v1/mail/accounts/revoke",
+            post(mail_sync::handle_account_revoke),
+        )
+        .route(
             "/v1/mail/accounts/add_imap",
             post(mail_sync::handle_account_add_imap),
         )
@@ -303,6 +350,7 @@ pub fn build_app(state: AppState) -> AxumRouter {
         // any executed action while it's still inside its undo window.
         .route("/v1/autonomous/log", post(autonomous::handle_log))
         .route("/v1/autonomous/undo", post(autonomous::handle_undo))
+        .route("/v1/autonomous/feedback", post(autonomous::handle_feedback))
         // Realtime voice relays — WebSocket. Keys stay on server; client
         // never sees provider credentials. See stt_relay.rs / tts_relay.rs.
         .route("/v1/stt/stream", get(stt_relay::handle_stream))
@@ -481,6 +529,7 @@ pub(crate) mod tests {
                 briefings: crate::briefings::BriefingsState::new(),
                 skills: crate::skills::SkillsState::new(mezaam_skills::SkillRegistry::new()),
                 opportunities: crate::opportunities::OpportunitiesState::new(),
+                planner: crate::planner::PlannerState::new(),
                 attachments: crate::attachments::AttachmentsState::new(),
                 mail_sync: crate::mail_sync::MailSyncState::new(
                     crate::oauth_google::OauthGoogleState::new(),

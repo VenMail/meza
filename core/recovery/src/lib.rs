@@ -32,8 +32,8 @@ pub use quiz::{
     AnswerOutcome, CorrectAnswer, MemoryFact, Question, QuestionBuilder, QuestionType, Quiz,
     QuizAttempt, QuizError, QuizGenerator, QuizSource,
 };
-pub use shamir::{Shard, ShamirError, SHARD_BYTES};
+pub use shamir::{ShamirError, Shard, SHARD_BYTES};
 pub use social::{
-    InMemoryTrustees, RecoveryAttestation, SocialRecoveryError, SocialRecoveryFlow,
-    Trustee, TrusteeStore,
+    InMemoryTrustees, RecoveryAttestation, SocialRecoveryError, SocialRecoveryFlow, Trustee,
+    TrusteeStore,
 };

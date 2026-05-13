@@ -33,13 +33,10 @@ dependencies:
   # surface without the gateway being available.
   flutter_local_notifications: ^17.2.4
 
-  # Secure token storage — placeholder. `flutter_secure_storage`
-  # works cleanly on Android (Keystore) but its Windows backend
-  # depends on ATL (`atlstr.h`), which isn't in VS 2019 BuildTools
-  # by default. For the preview build we ship a simple
-  # shared_preferences-backed store (see `app/lib/mail/token_store.dart`);
-  # Android still keeps tokens in an encrypted shared-prefs file,
-  # Windows in a user-scoped file under AppData.
+  # Secure token storage. TokenStore still keeps a shared_preferences
+  # fallback for unsupported preview platforms, but web/mobile use
+  # flutter_secure_storage first and migrate older preview keys forward.
+  flutter_secure_storage: ^9.2.4
   shared_preferences: ^2.3.2
 
   # Vector character runtime — NOT yet in the dependency closure.
@@ -68,6 +65,7 @@ dependencies:
   flutter_riverpod: ^2.5.1
 
   # UI / Motion
+  cupertino_icons: ^1.0.8
   flutter_animate: ^4.5.0
 
   # Storage
@@ -100,6 +98,7 @@ dependencies:
 
   # Observability
   sentry_flutter: ^8.3.0
+  sqflite_common_ffi_web: ^1.0.2
 
 dependency_overrides:
   # record 5.1.2 pins record_linux <1.0.0, but 0.7.2 is missing

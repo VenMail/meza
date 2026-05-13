@@ -78,7 +78,10 @@ pub type InteractionLog = Vec<InteractionRecord>;
 pub trait InteractionSource: Send + Sync {
     /// Every (person, log) the user has on record. Order of people is
     /// whatever the caller gives us — the scheduler re-ranks by closeness.
-    async fn per_person_logs(&self, user: UserId) -> Result<Vec<(PersonId, InteractionLog)>, SchedulerError>;
+    async fn per_person_logs(
+        &self,
+        user: UserId,
+    ) -> Result<Vec<(PersonId, InteractionLog)>, SchedulerError>;
 }
 
 /// A nudge the scheduler is willing to surface. The gateway returns
@@ -180,7 +183,10 @@ impl EmergentScheduler {
     /// snooze holds for [`SchedulerCaps::suppression_window_secs`].
     pub fn suppress(&self, user: UserId, person: PersonId, now_unix: i64) {
         let until = now_unix.saturating_add(self.caps.suppression_window_secs);
-        self.state.write().suppressions.insert((user, person), until);
+        self.state
+            .write()
+            .suppressions
+            .insert((user, person), until);
     }
 
     /// Walk the user's person list and produce at most one nudge under
@@ -371,7 +377,13 @@ mod tests {
         }
     }
 
-    fn log_every(n_days: i64, count: usize, now: i64, depth: f32, user_initiated: bool) -> InteractionLog {
+    fn log_every(
+        n_days: i64,
+        count: usize,
+        now: i64,
+        depth: f32,
+        user_initiated: bool,
+    ) -> InteractionLog {
         let mut out = Vec::new();
         for i in 0..count {
             let days_ago = (count - i) as i64 * n_days;
@@ -502,8 +514,14 @@ mod tests {
             reciprocity: 1.0,
             consistency: 0.8,
         };
-        assert_eq!(pick_copy(GapClass::LongQuiet, &close), NudgeCopy::OnMyMindToo);
-        assert_eq!(pick_copy(GapClass::PastHealthy, &close), NudgeCopy::ThinkingOf);
+        assert_eq!(
+            pick_copy(GapClass::LongQuiet, &close),
+            NudgeCopy::OnMyMindToo
+        );
+        assert_eq!(
+            pick_copy(GapClass::PastHealthy, &close),
+            NudgeCopy::ThinkingOf
+        );
         let one_sided = ClosenessScore {
             reciprocity: 0.5,
             ..close
@@ -516,7 +534,11 @@ mod tests {
 
     #[test]
     fn copy_templates_are_emotion_framed_never_metric_cited() {
-        for c in [NudgeCopy::ThinkingOf, NudgeCopy::WantToTell, NudgeCopy::OnMyMindToo] {
+        for c in [
+            NudgeCopy::ThinkingOf,
+            NudgeCopy::WantToTell,
+            NudgeCopy::OnMyMindToo,
+        ] {
             let t = c.template().to_lowercase();
             assert!(!t.contains("days"));
             assert!(!t.contains("streak"));

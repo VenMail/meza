@@ -152,7 +152,10 @@ pub struct SkillOutput {
 
 impl SkillOutput {
     pub fn new(result: Value) -> Self {
-        Self { result, spoken: None }
+        Self {
+            result,
+            spoken: None,
+        }
     }
     pub fn with_spoken(mut self, s: impl Into<String>) -> Self {
         self.spoken = Some(s.into());
@@ -268,9 +271,7 @@ impl SkillRunner {
             };
 
             let Some(skill) = self.registry.get(&claim.skill_id) else {
-                let _ = job_store
-                    .mark_failed(&claim.id, "unknown skill")
-                    .await;
+                let _ = job_store.mark_failed(&claim.id, "unknown skill").await;
                 continue;
             };
 
@@ -279,8 +280,8 @@ impl SkillRunner {
 
             match skill.execute(&ctx, input).await {
                 Ok(out) => {
-                    let payload = serde_json::to_string(&out)
-                        .unwrap_or_else(|_| "{\"result\":null}".into());
+                    let payload =
+                        serde_json::to_string(&out).unwrap_or_else(|_| "{\"result\":null}".into());
                     if let Err(e) = job_store.mark_succeeded(&claim.id, &payload).await {
                         tracing::warn!("skill runner: mark_succeeded failed: {e}");
                     }

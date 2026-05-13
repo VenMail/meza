@@ -12,6 +12,7 @@
 
 use mezaam_router::{ChatMessage, LlmProvider, Role};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::{types::EmailLite, BriefingsError};
 
@@ -140,6 +141,68 @@ pub enum Confidence {
     Low,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionRisk {
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FeedbackState {
+    Unreviewed,
+    Approved,
+    Edited,
+    Rejected,
+}
+
+impl Default for FeedbackState {
+    fn default() -> Self {
+        Self::Unreviewed
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderOpPlan {
+    pub provider: String,
+    pub op: String,
+    #[serde(default)]
+    pub payload: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UndoPlan {
+    pub available: bool,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActionPlan {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub action_type: String,
+    pub risk: ActionRisk,
+    pub confidence: Confidence,
+    pub requires_approval: bool,
+    #[serde(default)]
+    pub recipients: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+    #[serde(default)]
+    pub provider_ops: Vec<ProviderOpPlan>,
+    #[serde(default)]
+    pub citations: Vec<String>,
+    pub reasoning_summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo_plan: Option<UndoPlan>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at_unix: Option<i64>,
+    #[serde(default)]
+    pub feedback_state: FeedbackState,
+}
+
 /// A recommended action attached to a briefing card.
 /// Mirrors the gateway-side type so the client can render
 /// [RecommendedActionCard] without conversion.
@@ -157,6 +220,10 @@ pub struct RecommendedAction {
     /// disclosure for auditability.
     pub rationale: String,
     pub confidence: Confidence,
+    /// Stable action contract for review queues, audit ledgers, and
+    /// provider execution. Older clients can ignore this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action_plan: Option<ActionPlan>,
 }
 
 /// One briefing flash card.

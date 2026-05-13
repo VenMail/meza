@@ -72,9 +72,7 @@ fn domain_to_platform(domain: &str) -> SocialPlatformKind {
         }
         d if d.contains("instagram.com") => SocialPlatformKind::Instagram,
         d if d.contains("tiktok.com") => SocialPlatformKind::TikTok,
-        d if d.contains("bsky.app") || d.contains("blueskyweb.xyz") => {
-            SocialPlatformKind::Bluesky
-        }
+        d if d.contains("bsky.app") || d.contains("blueskyweb.xyz") => SocialPlatformKind::Bluesky,
         _ => SocialPlatformKind::Other,
     }
 }

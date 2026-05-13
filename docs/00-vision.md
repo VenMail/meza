@@ -1,38 +1,98 @@
-# 00 — Vision
+# 00 - Vision
 
 ## Mission
 
-Mezaam turns everyone into an Iron Man for their relationships: a voice-first AI companion that quietly collects the memories that matter, remembers everything about the people you love, and helps you stay close to them — in a way that feels warm, human, and never mechanical.
+Mezaam is a relationship-aware AI communications client. It starts with email
+because email is where work, promises, opportunities, social debt, and quiet
+relationship context already live. The product wins when a busy person connects
+mail and quickly feels: "this understands what I do, who matters, what I owe,
+what changed, and what can safely leave my attention."
 
-## The six pillars (non-negotiable)
+The companion voice remains important, but it is no longer the product spine.
+Meza is the interaction layer for explaining, drafting, searching, teaching, and
+acting. The core product is the private command center for relationships,
+communications, decisions, and action.
 
-1. **Voice-first, not voice-also.** Tapping is the fallback. The default verb is "talk".
-2. **Presence, not screens.** Mezaam feels like a person sitting next to you — ambient, warm, low-chrome.
-3. **Snappy or silent.** If a response isn't sub-300ms, we handle it on-device/cache or we don't speak over the user.
-4. **Memory is sacred.** Everything ingested is encrypted, user-owned, exportable, redactable.
-5. **Cost per active user ≈ $0.** Caching, small models, and smart routing carry the load. Free tier must be sustainable.
-6. **Grow the circle, don't broadcast.** Every outbound message is intentional, personal, consented.
+## The First Viral Moment
 
-## The feeling we are building
+Within 10 minutes of Gmail connection, Mezaam should produce a private command
+center with cited answers to:
 
-**First 60 seconds:** user opens the app → warm ambient gradient + soft ambient sound → a voice ("Meza") greets them by name and asks one soft question. No forms. No fields. The avatar feels present — subtle breathing animation, spatial audio, haptics mirror speech cadence. The user picks one of **two curated voice identities** (warm-feminine, warm-masculine).
+1. Who needs me?
+2. What do I owe?
+3. Who am I waiting on?
+4. What changed with important people or organizations?
+5. Which relationships or opportunities matter right now?
+6. What can be cleared safely?
 
-**Daily loop (emergent, not scripted):** a short "check-in" that adapts — some days it's 20 seconds ("thinking of Dad, want to send a voice note?"), other days it's a 3-min reflective chat that ends with a memory surfaced from two years ago. Never the same template twice.
+Every recommendation must explain why it matters and cite the messages that
+support it. No primary Gmail action may claim success until the provider
+confirms it. Outbound human replies require explicit approval in beta.
 
-**Deep loop:** user talks freely about their day → Meza weaves in people, prior moments, suggested outreach, birthdays, emotional continuity. Feels like a friend who was there yesterday.
+## Launch Wedge
 
-**Outbound loop:** when the user says "let Kemi know I'm thinking of her", Meza drafts a voice note in the user's voice-style, previews it, sends via WhatsApp Business API. If Kemi isn't on Mezaam, a warm personal invite is attached — never a cold CTA.
+Closed beta targets high-volume Gmail users first:
 
-## Success signals (not vanity metrics)
+1. Founders and operators who cannot let opportunities or investors slip.
+2. Senior engineers and CTOs balancing recruiting, vendors, incidents, and
+   internal promises.
+3. Product and project leaders managing decisions across many people.
+4. Investors, journalists, and tech enthusiasts whose inbox is also a network.
 
-- % of sessions that are voice-only.
-- Median turn latency (see [`06-cost-budgets.md`](06-cost-budgets.md)).
-- Weekly "meaningful outreach" per user (outbound that got a reply).
-- Week-4 retention > 45%.
-- Qualitative: users describe Meza as "a friend" / "knows me".
+Outlook follows through Microsoft Graph. IMAP remains degraded read-mostly
+support because it cannot match Gmail/Graph reliability for relationship-aware
+actions.
+
+## Product Principles
+
+1. Mail-first, not inbox-skinned: group by people, projects, commitments, and
+   intent rather than raw chronology.
+2. Understanding before automation: learn user goals, tone, projects,
+   commitments, relationship history, corrections, and deletion preferences.
+3. Trust is the feature: citations, reversible low-risk actions, staged
+   permissions, secure tokens, encrypted local cache, and a permanent ledger.
+4. Autonomy is earned: recommend-only, one-click approval, supervised rules,
+   then reversible autopilot for low-risk cleanup. Never silently send human
+   replies in v1.
+5. Voice is for command and intimacy: use Realtime voice for low-latency
+   control and dictation, not as a substitute for a useful command center.
+6. No visible mock paths in the primary Gmail flow: empty states must be honest,
+   and failed provider work must remain durable and actionable.
+
+## Core Surfaces
+
+1. Onboarding: connect Gmail, explain scopes, sync, then ask only role, current
+   goals, and preferred email style.
+2. First insight screen: top people and organizations, active projects,
+   unresolved commitments, ignored important threads, high-leverage replies,
+   and safe cleanup.
+3. Daily Command Center: who needs me, waiting on me, waiting on them,
+   relationship changes, opportunities, safe clears, and action queue.
+4. Email detail: full thread, participants, prior relationship context,
+   commitments, attachments, sender trust, reply suggestions, alternate tones,
+   and risk warnings.
+5. Action Queue: approve, edit, snooze, reject, undo where available, or teach
+   the assistant.
+6. Relationship Memory: editable person/org facts with source citations,
+   confidence, last seen, correction, export, and forget controls.
+7. Universal Ask: "What do I owe Sarah?", "What changed with Acme?", "Draft
+   the reply I'd actually send", "Who am I neglecting?", "Clear the safe stuff."
+
+## Success Signals
+
+1. Time from Gmail connect to first cited insight.
+2. Percent of command-center cards with user-confirmed usefulness.
+3. Approved draft rate and edit distance before send.
+4. Resolved commitments per active user per week.
+5. Undo/rejection rate by action type.
+6. Week-4 retention for Gmail-heavy beta users.
+7. Qualitative: users say it "knows my work", "knows who matters", or "handles
+   email the way I would."
 
 ## Related
 
-- [`10-non-goals.md`](10-non-goals.md) — what Mezaam is **not**
-- [`04-psychology.md`](04-psychology.md) — behavioral design rules
-- [`06-cost-budgets.md`](06-cost-budgets.md) — enforced budgets
+- [completion-plan.md](completion-plan.md) - implementation spec and remaining
+  roadmap
+- [01-architecture.md](01-architecture.md) - system shape
+- [05-privacy-security.md](05-privacy-security.md) - trust and data handling
+- [09-testing-strategy.md](09-testing-strategy.md) - acceptance gates

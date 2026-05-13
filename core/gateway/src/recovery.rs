@@ -278,6 +278,13 @@ pub async fn handle_export(
             b = b.add_outreach_draft(v);
         }
     }
+    if let Some(store) = state.mail_sync.store.as_ref() {
+        if let Ok(rows) = crate::understanding::export_rows(store, &req.user_id.to_string()).await {
+            for row in rows {
+                b = b.add_understanding(row);
+            }
+        }
+    }
     // Trustees (consent for social recovery).
     let trustees = state.trustees.list(req.user_id).await;
     let mut b = b;
@@ -337,6 +344,9 @@ pub async fn handle_delete(
     // Also drop social-recovery trustees.
     for t in state.trustees.list(req.user_id).await {
         state.trustees.revoke(req.user_id, t.id).await;
+    }
+    if let Some(store) = state.mail_sync.store.as_ref() {
+        let _ = crate::understanding::hard_delete_user(store, &req.user_id.to_string()).await;
     }
     Ok(Json(DeleteResponse {
         deleted_user_id: req.user_id,

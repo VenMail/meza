@@ -54,8 +54,13 @@ pub struct TtsRelayConfig {
     pub cartesia_api_key: Option<String>,
     /// Optional Cartesia voice id (falls back to their default).
     pub cartesia_voice_id: Option<String>,
-    /// Kokoro fallback endpoint (defaults to the public HTTPS relay).
+    /// Optional curated warm/cool voice ids for the two onboarding palettes.
+    pub cartesia_voice_id_warmer: Option<String>,
+    pub cartesia_voice_id_cooler: Option<String>,
+    /// Kokoro fallback endpoint. Leave empty to disable Kokoro.
     pub kokoro_base_url: String,
+    pub kokoro_model: String,
+    pub kokoro_voice: String,
 }
 
 impl TtsRelayConfig {
@@ -66,10 +71,49 @@ impl TtsRelayConfig {
         Self {
             cartesia_api_key: env("CARTESIA_API_KEY"),
             cartesia_voice_id: env("CARTESIA_VOICE_ID"),
-            kokoro_base_url: env("KOKORO_BASE_URL")
-                .unwrap_or_else(|| "https://api.kokorotts.com".to_owned()),
+            cartesia_voice_id_warmer: env("CARTESIA_VOICE_ID_WARMER"),
+            cartesia_voice_id_cooler: env("CARTESIA_VOICE_ID_COOLER"),
+            kokoro_base_url: env("KOKORO_BASE_URL").unwrap_or_default(),
+            kokoro_model: env("KOKORO_MODEL").unwrap_or_else(|| "kokoro".to_owned()),
+            kokoro_voice: env("KOKORO_VOICE").unwrap_or_else(|| "af_bella".to_owned()),
         }
     }
+
+    fn cartesia_voice_for(&self, requested: Option<&str>) -> String {
+        const DEFAULT_CARTESIA_VOICE_ID: &str = "a0e99841-438c-4a64-b679-ae501e7d6091";
+        let default = self
+            .cartesia_voice_id
+            .as_deref()
+            .unwrap_or(DEFAULT_CARTESIA_VOICE_ID);
+
+        match requested.map(str::trim).filter(|v| !v.is_empty()) {
+            Some("warmer" | "voiceA" | "voice_a") => self
+                .cartesia_voice_id_warmer
+                .as_deref()
+                .unwrap_or(default)
+                .to_owned(),
+            Some("cooler" | "voiceB" | "voice_b") => self
+                .cartesia_voice_id_cooler
+                .as_deref()
+                .unwrap_or(default)
+                .to_owned(),
+            Some("sonic-english" | "default") | None => default.to_owned(),
+            // Backward-compatible escape hatch: if a client really sends a
+            // provider voice id, pass it through.
+            Some(provider_voice_id) => provider_voice_id.to_owned(),
+        }
+    }
+}
+
+fn clamp_speed(speed: f64) -> f64 {
+    if !speed.is_finite() {
+        return 1.0;
+    }
+    speed.clamp(0.5, 2.0)
+}
+
+fn kokoro_speech_url(base_url: &str) -> String {
+    format!("{}/v1/audio/speech", base_url.trim_end_matches('/'))
 }
 
 // ── Viseme vocabulary (mirror of meza_visemes.dart) ──────────────────────────
@@ -169,15 +213,12 @@ async fn run_relay(
         let _ = send_err(&client_tx, "empty text").await;
         return Ok(());
     }
-    let speed = req["speed"].as_f64().unwrap_or(1.0);
+    let speed = clamp_speed(req["speed"].as_f64().unwrap_or(1.0));
     let voice = req["voice"].as_str().map(ToOwned::to_owned);
 
     // Try Cartesia first
     if let Some(key) = cfg.cartesia_api_key.as_deref() {
-        let voice_id = voice
-            .clone()
-            .or_else(|| cfg.cartesia_voice_id.clone())
-            .unwrap_or_else(|| "a0e99841-438c-4a64-b679-ae501e7d6091".to_owned());
+        let voice_id = cfg.cartesia_voice_for(voice.as_deref());
         match speak_cartesia(client_tx.clone(), client_rx, key, text, &voice_id, speed).await {
             Ok(()) => return Ok(()),
             Err((rx_back, e)) => {
@@ -187,8 +228,12 @@ async fn run_relay(
         }
     }
 
-    // Fallback: Kokoro
-    speak_kokoro(client_tx, client_rx, &cfg.kokoro_base_url, text, speed).await
+    // Fallback: Kokoro, when explicitly configured and healthy enough for prod.
+    if cfg.kokoro_base_url.trim().is_empty() {
+        let _ = send_err(&client_tx, "no tts provider configured").await;
+        return Ok(());
+    }
+    speak_kokoro(client_tx, client_rx, &cfg, text, speed).await
 }
 
 // ── Cartesia ──────────────────────────────────────────────────────────────────
@@ -252,8 +297,8 @@ async fn speak_cartesia(
     }
 
     // Pump: watch client for cancel, upstream for audio/phonemes.
-    let mut audio_offset_ms: u32 = 0;
-    const BYTES_PER_MS_24K_S16LE: u32 = 48; // 24000 Hz * 2 bytes / 1000 ms
+    let mut audio_bytes_sent: usize = 0;
+    let mut cancelled = false;
 
     loop {
         tokio::select! {
@@ -263,11 +308,15 @@ async fn speak_cartesia(
                     Some(Ok(Message::Text(t))) => {
                         let v: serde_json::Value = serde_json::from_str(&t).unwrap_or_default();
                         if v["type"].as_str() == Some("cancel") {
+                            cancelled = true;
                             let _ = ws.send(WsMsg::Close(None)).await;
                             break;
                         }
                     }
-                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Ok(Message::Close(_))) | None => {
+                        cancelled = true;
+                        break;
+                    }
                     _ => {}
                 }
             }
@@ -276,9 +325,17 @@ async fn speak_cartesia(
                     Some(Ok(m)) => m,
                     Some(Err(e)) => {
                         tracing::warn!("cartesia upstream: {e}");
+                        if audio_bytes_sent == 0 {
+                            return Err((client_rx, format!("cartesia upstream: {e}")));
+                        }
                         break;
                     }
-                    None => break,
+                    None => {
+                        if audio_bytes_sent == 0 {
+                            return Err((client_rx, "cartesia closed before audio".into()));
+                        }
+                        break;
+                    },
                 };
                 match msg {
                     WsMsg::Text(t) => {
@@ -288,8 +345,7 @@ async fn speak_cartesia(
                                 // Cartesia emits base64-encoded audio on text frames too
                                 if let Some(b64) = v["data"].as_str() {
                                     if let Ok(bytes) = base64_decode(b64) {
-                                        audio_offset_ms = audio_offset_ms
-                                            .saturating_add((bytes.len() as u32) / BYTES_PER_MS_24K_S16LE);
+                                        audio_bytes_sent = audio_bytes_sent.saturating_add(bytes.len());
                                         let mut g = client_tx.lock().await;
                                         if g.send(Message::Binary(bytes)).await.is_err() { break; }
                                     }
@@ -336,14 +392,21 @@ async fn speak_cartesia(
                             "error" => {
                                 let msg = v["error"].as_str().unwrap_or("cartesia error");
                                 tracing::warn!("cartesia error: {msg}");
-                                return Err((client_rx, msg.to_owned()));
+                                if audio_bytes_sent == 0 {
+                                    return Err((client_rx, msg.to_owned()));
+                                }
+                                let _ = client_tx
+                                    .lock()
+                                    .await
+                                    .send(Message::Text(r#"{"type":"complete"}"#.to_owned()))
+                                    .await;
+                                return Ok(());
                             }
                             _ => {}
                         }
                     }
                     WsMsg::Binary(b) => {
-                        audio_offset_ms = audio_offset_ms
-                            .saturating_add((b.len() as u32) / BYTES_PER_MS_24K_S16LE);
+                        audio_bytes_sent = audio_bytes_sent.saturating_add(b.len());
                         let mut g = client_tx.lock().await;
                         if g.send(Message::Binary(b)).await.is_err() { break; }
                     }
@@ -354,11 +417,17 @@ async fn speak_cartesia(
         }
     }
 
-    let _ = client_tx
-        .lock()
-        .await
-        .send(Message::Text(r#"{"type":"complete"}"#.to_owned()))
-        .await;
+    if !cancelled && audio_bytes_sent == 0 {
+        return Err((client_rx, "cartesia produced no audio".into()));
+    }
+
+    if !cancelled {
+        let _ = client_tx
+            .lock()
+            .await
+            .send(Message::Text(r#"{"type":"complete"}"#.to_owned()))
+            .await;
+    }
     Ok(())
 }
 
@@ -372,47 +441,73 @@ fn base64_decode(s: &str) -> Result<Vec<u8>, base64::DecodeError> {
 async fn speak_kokoro(
     client_tx: Arc<Mutex<ClientTx>>,
     mut client_rx: ClientRx,
-    base_url: &str,
+    cfg: &TtsRelayConfig,
     text: &str,
     speed: f64,
 ) -> Result<(), String> {
-    if send_ready(&client_tx, "kokoro").await.is_err() {
-        return Ok(());
-    }
-
     // Fire a single HTTP request to Kokoro's /v1/audio/speech
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| format!("reqwest: {e}"))?;
     let resp = client
-        .post(format!("{base_url}/v1/audio/speech"))
+        .post(kokoro_speech_url(&cfg.kokoro_base_url))
         .json(&serde_json::json!({
-            "model": "kokoro",
-            "voice": "af_bella",
+            "model": cfg.kokoro_model,
+            "voice": cfg.kokoro_voice,
             "input": text,
             "response_format": "mp3",
             "speed": speed,
         }))
         .send()
         .await
-        .map_err(|e| format!("kokoro send: {e}"))?;
+        .map_err(|e| format!("kokoro send: {e}"));
+    let resp = match resp {
+        Ok(resp) => resp,
+        Err(e) => {
+            let _ = send_err(&client_tx, &e).await;
+            return Err(e);
+        }
+    };
     if !resp.status().is_success() {
-        return Err(format!("kokoro status {}", resp.status()));
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        let body = body.trim();
+        let msg = if body.is_empty() {
+            format!("kokoro status {status}")
+        } else {
+            format!("kokoro status {status}: {body}")
+        };
+        let _ = send_err(&client_tx, &msg).await;
+        return Err(msg);
     }
-    let mp3 = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("kokoro body: {e}"))?;
+    let mp3 = match resp.bytes().await {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            let msg = format!("kokoro body: {e}");
+            let _ = send_err(&client_tx, &msg).await;
+            return Err(msg);
+        }
+    };
 
     // Decode MP3 → PCM s16le mono 24 kHz
     let pcm = match decode_mp3_to_pcm_s16_24k(&mp3) {
         Ok(p) => p,
         Err(e) => {
-            let _ = send_err(&client_tx, &format!("kokoro decode: {e}")).await;
-            return Err(e);
+            let msg = format!("kokoro decode: {e}");
+            let _ = send_err(&client_tx, &msg).await;
+            return Err(msg);
         }
     };
+    if pcm.is_empty() {
+        let msg = "kokoro decode produced no audio".to_owned();
+        let _ = send_err(&client_tx, &msg).await;
+        return Err(msg);
+    }
+
+    if send_ready(&client_tx, "kokoro").await.is_err() {
+        return Ok(());
+    }
 
     // Emit faked visemes first so the client can start animating as audio plays.
     emit_faked_visemes(&client_tx, text, pcm.len()).await;
@@ -604,4 +699,73 @@ async fn send_ready(tx: &Arc<Mutex<ClientTx>>, backend: &str) -> Result<(), axum
 async fn send_err(tx: &Arc<Mutex<ClientTx>>, msg: &str) -> Result<(), axum::Error> {
     let f = serde_json::json!({"type":"error","message":msg});
     tx.lock().await.send(Message::Text(f.to_string())).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg() -> TtsRelayConfig {
+        TtsRelayConfig {
+            cartesia_voice_id: Some("default-voice".to_owned()),
+            cartesia_voice_id_warmer: Some("warm-voice".to_owned()),
+            cartesia_voice_id_cooler: Some("cool-voice".to_owned()),
+            kokoro_base_url: "https://kokoro.example/".to_owned(),
+            kokoro_model: "kokoro".to_owned(),
+            kokoro_voice: "af_bella".to_owned(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn curated_client_voice_names_map_to_provider_ids() {
+        let cfg = cfg();
+
+        assert_eq!(cfg.cartesia_voice_for(Some("warmer")), "warm-voice");
+        assert_eq!(cfg.cartesia_voice_for(Some("voiceA")), "warm-voice");
+        assert_eq!(cfg.cartesia_voice_for(Some("cooler")), "cool-voice");
+        assert_eq!(cfg.cartesia_voice_for(Some("voiceB")), "cool-voice");
+    }
+
+    #[test]
+    fn generic_client_voice_uses_configured_default() {
+        let cfg = cfg();
+
+        assert_eq!(
+            cfg.cartesia_voice_for(Some("sonic-english")),
+            "default-voice"
+        );
+        assert_eq!(cfg.cartesia_voice_for(Some("default")), "default-voice");
+        assert_eq!(cfg.cartesia_voice_for(None), "default-voice");
+    }
+
+    #[test]
+    fn explicit_provider_voice_ids_pass_through() {
+        let cfg = cfg();
+
+        assert_eq!(
+            cfg.cartesia_voice_for(Some("provider-specific-id")),
+            "provider-specific-id"
+        );
+    }
+
+    #[test]
+    fn speed_is_clamped_to_provider_safe_range() {
+        assert_eq!(clamp_speed(f64::NAN), 1.0);
+        assert_eq!(clamp_speed(0.1), 0.5);
+        assert_eq!(clamp_speed(1.2), 1.2);
+        assert_eq!(clamp_speed(4.0), 2.0);
+    }
+
+    #[test]
+    fn kokoro_url_trims_trailing_slashes() {
+        assert_eq!(
+            kokoro_speech_url("https://kokoro.example/"),
+            "https://kokoro.example/v1/audio/speech"
+        );
+        assert_eq!(
+            kokoro_speech_url("https://kokoro.example"),
+            "https://kokoro.example/v1/audio/speech"
+        );
+    }
 }

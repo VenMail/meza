@@ -133,14 +133,20 @@ mod tests {
     fn identical_pcm_yields_identical_fingerprint() {
         let a: Vec<f32> = (0..16_000).map(|i| ((i as f32) / 16_000.0).sin()).collect();
         let b = a.clone();
-        assert_eq!(AudioFingerprint::from_pcm(&a), AudioFingerprint::from_pcm(&b));
+        assert_eq!(
+            AudioFingerprint::from_pcm(&a),
+            AudioFingerprint::from_pcm(&b)
+        );
     }
 
     #[test]
     fn different_pcm_yields_different_fingerprint() {
         let a: Vec<f32> = (0..16_000).map(|i| ((i as f32) / 16_000.0).sin()).collect();
         let b: Vec<f32> = (0..16_000).map(|_| 0.0).collect();
-        assert_ne!(AudioFingerprint::from_pcm(&a), AudioFingerprint::from_pcm(&b));
+        assert_ne!(
+            AudioFingerprint::from_pcm(&a),
+            AudioFingerprint::from_pcm(&b)
+        );
     }
 
     #[test]

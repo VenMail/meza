@@ -89,7 +89,7 @@ class _EmptyState extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Text(
-          "nothing being brought in right now.\n"
+          'nothing being brought in right now.\n'
           "you can connect a source in settings when you're ready.",
           textAlign: TextAlign.center,
           style: MezaTypography.bodyMedium.copyWith(

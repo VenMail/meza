@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use mezaam_memory::{MemorySnippet, MemoryStore, RetrievalQuery};
 use mezaam_proto::{TurnRequest, TurnResponse};
-use mezaam_router::{Router, router::RouterError};
+use mezaam_router::{router::RouterError, Router};
 use serde::{Deserialize, Serialize};
 use tracing::instrument;
 
@@ -122,9 +122,7 @@ impl Companion {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mezaam_cache::{
-        InMemoryExactCache, NoopL2, NoopL3, RuleBasedClassifier, StaticTemplates,
-    };
+    use mezaam_cache::{InMemoryExactCache, NoopL2, NoopL3, RuleBasedClassifier, StaticTemplates};
     use mezaam_memory::{Embedding, InMemoryStore, MemoryNote};
     use mezaam_proto::{LayerHit, UserId};
     use mezaam_router::MockProvider;

@@ -85,6 +85,16 @@ pub struct SearchHit {
     /// Fused relevance score in [0.0, 1.0].
     pub score: f32,
     pub matched_via: MatchedVia,
+    /// Human-readable reason the hit matched. Must be backed by indexed mail
+    /// metadata, never model inference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// Short source citation suitable for client display.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citation: Option<String>,
+    /// Useful result labels such as unread, inbox, attachment, or bulk.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
 }
 
 /// Container for the full search response.

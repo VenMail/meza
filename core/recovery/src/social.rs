@@ -190,7 +190,9 @@ impl SocialRecoveryFlow {
         // stay Send-friendly across awaits.
         let (user, still_valid) = {
             let g = self.attestations.read();
-            let a = g.get(&attestation_id).ok_or(SocialRecoveryError::NotFound)?;
+            let a = g
+                .get(&attestation_id)
+                .ok_or(SocialRecoveryError::NotFound)?;
             (a.user, !a.is_expired(now_unix))
         };
         if !still_valid {

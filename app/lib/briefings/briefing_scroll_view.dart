@@ -200,7 +200,7 @@ class _ExploreButton extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.explore, size: 16, color: MezaColors.accentEmber),
+            const Icon(Icons.explore, size: 16, color: MezaColors.accentEmber),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -211,7 +211,7 @@ class _ExploreButton extends StatelessWidget {
                 ),
               ),
             ),
-            Icon(Icons.arrow_forward, size: 16, color: MezaColors.accentEmber),
+            const Icon(Icons.arrow_forward, size: 16, color: MezaColors.accentEmber),
           ],
         ),
       ),

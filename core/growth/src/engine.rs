@@ -14,7 +14,7 @@ use async_trait::async_trait;
 
 use crate::types::{
     CareerEvent, GrowthAction, GrowthDimension, GrowthRecommendation, PersonaProfile, PersonaTier,
-    SocialPresence, SocialPlatformKind,
+    SocialPlatformKind, SocialPresence,
 };
 use mezaam_proto::UserId;
 
@@ -117,7 +117,11 @@ fn parse_actions(raw: &str, persona: &PersonaProfile) -> Vec<GrowthAction> {
                     let label = item["label"].as_str()?.to_string();
                     let dim = parse_dimension(item["dimension"].as_str().unwrap_or("career"));
                     let url_hint = item["url_hint"].as_str().map(str::to_string);
-                    Some(GrowthAction { label, dimension: dim, url_hint })
+                    Some(GrowthAction {
+                        label,
+                        dimension: dim,
+                        url_hint,
+                    })
                 })
                 .collect();
             if !actions.is_empty() {
@@ -134,7 +138,9 @@ fn extract_rationale(raw: &str) -> String {
     serde_json::from_str::<serde_json::Value>(raw)
         .ok()
         .and_then(|v| v["rationale"].as_str().map(str::to_string))
-        .unwrap_or_else(|| "Based on your recent activity, now is a good time to take action.".into())
+        .unwrap_or_else(|| {
+            "Based on your recent activity, now is a good time to take action.".into()
+        })
 }
 
 fn default_actions(persona: &PersonaProfile) -> Vec<GrowthAction> {
@@ -209,7 +215,11 @@ mod tests {
     }
 
     fn empty_social(user_id: UserId) -> SocialPresence {
-        SocialPresence { user_id, platforms: vec![], scanned_at_unix: 0 }
+        SocialPresence {
+            user_id,
+            platforms: vec![],
+            scanned_at_unix: 0,
+        }
     }
 
     fn private_persona(user_id: UserId) -> PersonaProfile {
@@ -225,9 +235,16 @@ mod tests {
     #[tokio::test]
     async fn recommendation_parses_llm_output() {
         let uid = UserId::new();
-        let rec = recommend(uid, &[], &empty_social(uid), &private_persona(uid), &EchoLlm, 0)
-            .await
-            .unwrap();
+        let rec = recommend(
+            uid,
+            &[],
+            &empty_social(uid),
+            &private_persona(uid),
+            &EchoLlm,
+            0,
+        )
+        .await
+        .unwrap();
         assert_eq!(rec.actions.len(), 1);
         assert_eq!(rec.actions[0].dimension, GrowthDimension::Visibility);
         assert!(!rec.rationale.is_empty());

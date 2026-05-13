@@ -139,8 +139,8 @@ impl GroqProvider {
         if key.trim().is_empty() {
             return None;
         }
-        let model = std::env::var("GROQ_MODEL")
-            .unwrap_or_else(|_| "llama-3.3-70b-versatile".to_owned());
+        let model =
+            std::env::var("GROQ_MODEL").unwrap_or_else(|_| "llama-3.3-70b-versatile".to_owned());
         Some(Self::new(key, model))
     }
 
@@ -206,12 +206,8 @@ impl GroqProvider {
             .map(str::to_owned)
             .ok_or(ProviderError::Empty)?;
 
-        let input = parsed["usage"]["prompt_tokens"]
-            .as_u64()
-            .unwrap_or(0) as u32;
-        let output = parsed["usage"]["completion_tokens"]
-            .as_u64()
-            .unwrap_or(0) as u32;
+        let input = parsed["usage"]["prompt_tokens"].as_u64().unwrap_or(0) as u32;
+        let output = parsed["usage"]["completion_tokens"].as_u64().unwrap_or(0) as u32;
 
         Ok(ProviderResponse {
             text,

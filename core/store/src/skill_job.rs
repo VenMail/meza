@@ -99,11 +99,7 @@ pub trait SkillJobStore: Send + Sync {
 
     /// Recent invocations for UI listing (newest first). `skill_id`
     /// filters to a specific skill when set.
-    async fn list_recent(
-        &self,
-        skill_id: Option<&str>,
-        limit: i64,
-    ) -> StoreResult<Vec<SkillJob>>;
+    async fn list_recent(&self, skill_id: Option<&str>, limit: i64) -> StoreResult<Vec<SkillJob>>;
 
     /// Atomically claim the next ready job for execution. Returns
     /// `None` when the queue is empty / nothing is due. `worker_id` is
@@ -118,12 +114,7 @@ pub trait SkillJobStore: Send + Sync {
     /// delay so it retries later. Caller decides the delay (e.g.
     /// exponential back-off). If `attempts >= max_attempts` the caller
     /// should instead use [`mark_failed`].
-    async fn reschedule(
-        &self,
-        id: &str,
-        run_after_unix: i64,
-        error: &str,
-    ) -> StoreResult<()>;
+    async fn reschedule(&self, id: &str, run_after_unix: i64, error: &str) -> StoreResult<()>;
 
     /// Approve an `awaiting_consent` job so it becomes eligible for
     /// claim. No-op when the job is already past consent.
@@ -194,8 +185,19 @@ impl SkillJobStore for SqliteSkillJobStore {
 
     async fn get(&self, id: &str) -> StoreResult<Option<SkillJob>> {
         let row: Option<(
-            String, String, String, String, i64, i64, i64,
-            Option<String>, Option<String>, String, Option<i64>, i64, i64,
+            String,
+            String,
+            String,
+            String,
+            i64,
+            i64,
+            i64,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<i64>,
+            i64,
+            i64,
         )> = sqlx::query_as(
             r"SELECT id, skill_id, input_json, status, attempts, max_attempts,
                      run_after_unix, result_json, error, consent_tier,
@@ -223,15 +225,22 @@ impl SkillJobStore for SqliteSkillJobStore {
         }))
     }
 
-    async fn list_recent(
-        &self,
-        skill_id: Option<&str>,
-        limit: i64,
-    ) -> StoreResult<Vec<SkillJob>> {
+    async fn list_recent(&self, skill_id: Option<&str>, limit: i64) -> StoreResult<Vec<SkillJob>> {
         let limit = limit.clamp(1, 500);
         let rows: Vec<(
-            String, String, String, String, i64, i64, i64,
-            Option<String>, Option<String>, String, Option<i64>, i64, i64,
+            String,
+            String,
+            String,
+            String,
+            i64,
+            i64,
+            i64,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<i64>,
+            i64,
+            i64,
         )> = if let Some(sid) = skill_id {
             sqlx::query_as(
                 r"SELECT id, skill_id, input_json, status, attempts, max_attempts,
@@ -284,8 +293,19 @@ impl SkillJobStore for SqliteSkillJobStore {
         let now = now_unix();
         // Single-query atomic claim: returns the row iff we won the race.
         let row: Option<(
-            String, String, String, String, i64, i64, i64,
-            Option<String>, Option<String>, String, Option<i64>, i64, i64,
+            String,
+            String,
+            String,
+            String,
+            i64,
+            i64,
+            i64,
+            Option<String>,
+            Option<String>,
+            String,
+            Option<i64>,
+            i64,
+            i64,
         )> = sqlx::query_as(
             r"UPDATE skill_job
               SET status = 'running',
@@ -361,12 +381,7 @@ impl SkillJobStore for SqliteSkillJobStore {
         Ok(())
     }
 
-    async fn reschedule(
-        &self,
-        id: &str,
-        run_after_unix: i64,
-        error: &str,
-    ) -> StoreResult<()> {
+    async fn reschedule(&self, id: &str, run_after_unix: i64, error: &str) -> StoreResult<()> {
         let now = now_unix();
         sqlx::query(
             r"UPDATE skill_job

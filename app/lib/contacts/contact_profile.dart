@@ -5,8 +5,9 @@
 library;
 
 import 'dart:convert';
-import 'package:meta/meta.dart' show immutable;
+
 import 'package:crypto/crypto.dart' show sha256;
+import 'package:meta/meta.dart' show immutable;
 
 /// A person in the user's life, linked to contact data and aliases.
 @immutable
@@ -136,7 +137,7 @@ class EmailHasher {
   /// - Remove +tags (e.g., user+tag@gmail.com → user@gmail.com)
   /// - Remove Gmail dots (e.g., j.doe@gmail.com → jdoe@gmail.com)
   static String normalize(String email) {
-    var normalized = email.toLowerCase().trim();
+    final normalized = email.toLowerCase().trim();
 
     // Extract local part and domain
     final atIndex = normalized.lastIndexOf('@');

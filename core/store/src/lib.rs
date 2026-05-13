@@ -35,18 +35,15 @@ pub mod opportunity;
 pub mod skill_job;
 
 pub use blob::{
-    from_env as blob_from_env, key_for as blob_key_for, sha256_hex, BlobStore,
-    FilesystemBlobStore, S3BlobStore,
+    from_env as blob_from_env, key_for as blob_key_for, sha256_hex, BlobStore, FilesystemBlobStore,
+    S3BlobStore,
 };
 pub use briefed::{BriefedItem, BriefedItemStore, SqliteBriefedItemStore};
 pub use opportunity::{
-    Opportunity, OpportunityCatalog, OpportunityQuery, OpportunityStateStore,
-    OpportunityUpsert, OpportunityUserState, SqliteOpportunityCatalog,
-    SqliteOpportunityStateStore,
+    Opportunity, OpportunityCatalog, OpportunityQuery, OpportunityStateStore, OpportunityUpsert,
+    OpportunityUserState, SqliteOpportunityCatalog, SqliteOpportunityStateStore,
 };
-pub use skill_job::{
-    SkillJob, SkillJobInsert, SkillJobStatus, SkillJobStore, SqliteSkillJobStore,
-};
+pub use skill_job::{SkillJob, SkillJobInsert, SkillJobStatus, SkillJobStore, SqliteSkillJobStore};
 
 // ── Errors ────────────────────────────────────────────────────────────────────
 
@@ -67,8 +64,8 @@ pub type StoreResult<T> = Result<T, StoreError>;
 // ── Embedded schemas ─────────────────────────────────────────────────────────
 // Baked at compile time so deployments never ship a stray .sql file.
 
-const MASTER_SCHEMA: &str  = include_str!("../../../infra/sqlite/master_schema.sql");
-const TENANT_SCHEMA: &str  = include_str!("../../../infra/sqlite/tenant_schema.sql");
+const MASTER_SCHEMA: &str = include_str!("../../../infra/sqlite/master_schema.sql");
+const TENANT_SCHEMA: &str = include_str!("../../../infra/sqlite/tenant_schema.sql");
 
 // ── Config ───────────────────────────────────────────────────────────────────
 
@@ -152,7 +149,10 @@ impl Store {
         {
             let cache = self.inner.tenants.read().await;
             if let Some(p) = cache.pools.get(user_id) {
-                return Ok(TenantPool { user_id: user_id.to_owned(), pool: p.clone() });
+                return Ok(TenantPool {
+                    user_id: user_id.to_owned(),
+                    pool: p.clone(),
+                });
             }
         }
 
@@ -191,7 +191,10 @@ impl Store {
         cache.order.retain(|u| u != user_id);
         cache.order.push(user_id.to_owned());
 
-        Ok(TenantPool { user_id: user_id.to_owned(), pool })
+        Ok(TenantPool {
+            user_id: user_id.to_owned(),
+            pool,
+        })
     }
 }
 
@@ -257,10 +260,16 @@ fn split_sql(ddl: &str) -> Vec<String> {
     let mut i = 0;
     while i < bytes.len() {
         let c = bytes[i] as char;
-        let next = if i + 1 < bytes.len() { bytes[i + 1] as char } else { '\0' };
+        let next = if i + 1 < bytes.len() {
+            bytes[i + 1] as char
+        } else {
+            '\0'
+        };
         if in_line_comment {
             buf.push(c);
-            if c == '\n' { in_line_comment = false; }
+            if c == '\n' {
+                in_line_comment = false;
+            }
             i += 1;
             continue;
         }
@@ -276,9 +285,24 @@ fn split_sql(ddl: &str) -> Vec<String> {
             continue;
         }
         if !in_string {
-            if c == '-' && next == '-' { in_line_comment = true; buf.push(c); i += 1; continue; }
-            if c == '/' && next == '*' { in_block_comment = true; buf.push(c); i += 1; continue; }
-            if c == '\'' { in_string = true; buf.push(c); i += 1; continue; }
+            if c == '-' && next == '-' {
+                in_line_comment = true;
+                buf.push(c);
+                i += 1;
+                continue;
+            }
+            if c == '/' && next == '*' {
+                in_block_comment = true;
+                buf.push(c);
+                i += 1;
+                continue;
+            }
+            if c == '\'' {
+                in_string = true;
+                buf.push(c);
+                i += 1;
+                continue;
+            }
             // Track BEGIN…END blocks (used by triggers). Word-bounded
             // keyword detection — `buf` must literally end with the
             // keyword (no trailing whitespace), and the lookahead char
@@ -287,9 +311,7 @@ fn split_sql(ddl: &str) -> Vec<String> {
             if c.is_whitespace() && ends_with_keyword(&buf, "BEGIN") {
                 depth_begin += 1;
             }
-            if depth_begin > 0
-                && (c == ';' || c.is_whitespace())
-                && ends_with_keyword(&buf, "END")
+            if depth_begin > 0 && (c == ';' || c.is_whitespace()) && ends_with_keyword(&buf, "END")
             {
                 depth_begin -= 1;
             }
@@ -301,7 +323,12 @@ fn split_sql(ddl: &str) -> Vec<String> {
             }
         } else if c == '\'' {
             // Lookahead for escaped quote.
-            if next == '\'' { buf.push(c); buf.push(next); i += 2; continue; }
+            if next == '\'' {
+                buf.push(c);
+                buf.push(next);
+                i += 2;
+                continue;
+            }
             in_string = false;
         }
         buf.push(c);
@@ -343,8 +370,7 @@ fn ends_with_keyword(buf: &str, kw: &str) -> bool {
 /// file can carry idempotent migrations alongside its CREATE TABLE block.
 fn is_benign_migration_error(e: &sqlx::Error) -> bool {
     let msg = e.to_string().to_ascii_lowercase();
-    msg.contains("duplicate column name")
-        || msg.contains("already exists")
+    msg.contains("duplicate column name") || msg.contains("already exists")
 }
 
 #[inline]
@@ -371,15 +397,16 @@ mod schema_tests {
             .connect("sqlite::memory:")
             .await
             .expect("open in-memory");
-        apply_schema(&pool, TENANT_SCHEMA).await.expect("apply schema");
+        apply_schema(&pool, TENANT_SCHEMA)
+            .await
+            .expect("apply schema");
 
         // New envelope columns.
-        let cols: Vec<(i64, String, String)> = sqlx::query_as(
-            "SELECT cid, name, type FROM pragma_table_info('message_envelope')",
-        )
-        .fetch_all(&pool)
-        .await
-        .expect("table_info");
+        let cols: Vec<(i64, String, String)> =
+            sqlx::query_as("SELECT cid, name, type FROM pragma_table_info('message_envelope')")
+                .fetch_all(&pool)
+                .await
+                .expect("table_info");
         let names: Vec<&str> = cols.iter().map(|(_, n, _)| n.as_str()).collect();
         for required in [
             "in_reply_to",
@@ -403,15 +430,108 @@ mod schema_tests {
         }
 
         // New tables.
-        for table in ["briefing_visit_cursor", "autonomous_action_log", "cached_doc"] {
-            let row: Option<(String,)> = sqlx::query_as(
-                "SELECT name FROM sqlite_master WHERE type='table' AND name=?",
-            )
-            .bind(table)
-            .fetch_optional(&pool)
-            .await
-            .expect("sqlite_master");
+        for table in [
+            "briefing_visit_cursor",
+            "autonomous_action_log",
+            "cached_doc",
+            "understanding_entity",
+            "understanding_correction",
+            "mail_task",
+            "planner_run",
+            "action_plan",
+            "semantic_document",
+            "semantic_embedding",
+            "mail_memory_map",
+            "proactive_suggestion",
+        ] {
+            let row: Option<(String,)> =
+                sqlx::query_as("SELECT name FROM sqlite_master WHERE type='table' AND name=?")
+                    .bind(table)
+                    .fetch_optional(&pool)
+                    .await
+                    .expect("sqlite_master");
             assert!(row.is_some(), "table {table} missing");
+        }
+
+        let understanding_cols: Vec<(i64, String, String)> =
+            sqlx::query_as("SELECT cid, name, type FROM pragma_table_info('understanding_entity')")
+                .fetch_all(&pool)
+                .await
+                .expect("understanding table_info");
+        let understanding_names: Vec<&str> = understanding_cols
+            .iter()
+            .map(|(_, n, _)| n.as_str())
+            .collect();
+        for required in [
+            "entity_type",
+            "subject_key",
+            "attributes_json",
+            "source_message_id",
+            "source_thread_id",
+            "citations_json",
+            "provenance_json",
+            "confidence",
+            "status",
+            "correction_of_id",
+            "corrected_by",
+            "last_seen_unix",
+            "deleted_at_unix",
+            "delete_reason",
+        ] {
+            assert!(
+                understanding_names.contains(&required),
+                "understanding column {required} missing - schema migration regressed"
+            );
+        }
+
+        let version: Option<(String,)> =
+            sqlx::query_as("SELECT value FROM schema_meta WHERE key = 'version'")
+                .fetch_optional(&pool)
+                .await
+                .expect("schema version");
+        assert_eq!(version.as_ref().map(|v| v.0.as_str()), Some("5"));
+
+        let account_cols: Vec<(i64, String, String)> =
+            sqlx::query_as("SELECT cid, name, type FROM pragma_table_info('mail_account')")
+                .fetch_all(&pool)
+                .await
+                .expect("mail_account table_info");
+        let account_names: Vec<&str> = account_cols.iter().map(|(_, n, _)| n.as_str()).collect();
+        for required in [
+            "gmail_history_id",
+            "gmail_watch_expiration_unix",
+            "gmail_watch_topic",
+            "sync_state_json",
+            "provider_capabilities_json",
+        ] {
+            assert!(
+                account_names.contains(&required),
+                "mail_account column {required} missing - schema migration regressed"
+            );
+        }
+
+        let ledger_cols: Vec<(i64, String, String)> = sqlx::query_as(
+            "SELECT cid, name, type FROM pragma_table_info('autonomous_action_log')",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("ledger table_info");
+        let ledger_names: Vec<&str> = ledger_cols.iter().map(|(_, n, _)| n.as_str()).collect();
+        for required in [
+            "trigger_source",
+            "citations_json",
+            "risk",
+            "confidence",
+            "provider_request_id",
+            "provider_result_json",
+            "undo_available",
+            "feedback_state",
+            "feedback_note",
+        ] {
+            assert!(
+                ledger_names.contains(&required),
+                "ledger column {required} missing — schema migration regressed"
+            );
         }
 
         // Re-apply: must stay idempotent.

@@ -199,24 +199,32 @@ class SttPipeline {
     switch (ev.kind) {
       case SttEventKind.ready:
         _pushState(_state.copyWith(backend: ev.backend));
-        break;
       case SttEventKind.partial:
         VoiceLatencyTracker.instance.firstPartial();
         if (_state.phase == SttPhase.listening) {
           _pushState(_state.copyWith(partialTranscript: ev.text));
         }
-        break;
       case SttEventKind.finalResult:
         _latestFinal = ev.text;
         if (_state.phase == SttPhase.listening) {
           _pushState(_state.copyWith(partialTranscript: ev.text));
         }
-        break;
       case SttEventKind.error:
         debugPrint('stt_pipeline: error ${ev.errorMessage}');
-        break;
+        unawaited(_recoverFromClientError());
       case SttEventKind.closed:
-        break;
+        if (_state.phase == SttPhase.listening) {
+          unawaited(_recoverFromClientError());
+        }
+    }
+  }
+
+  Future<void> _recoverFromClientError() async {
+    if (_disposed) return;
+    _latestFinal = '';
+    await _shutdownClient();
+    if (!_disposed) {
+      _pushState(const SttPipelineState(phase: SttPhase.idle));
     }
   }
 

@@ -366,7 +366,7 @@ async fn run_internal(
         None => AtomizeContext {
             relationships: Default::default(),
             open_thread_ids: Default::default(),
-            cap_per_bucket: 50,
+            cap_per_bucket: 20,
             force_day_bucket: options
                 .previous_briefing_unix
                 .map(|p| now_unix - p > 24 * 60 * 60)
@@ -519,11 +519,21 @@ async fn phase0_collect(
             .query(&[
                 ("format", "metadata"),
                 ("metadataHeaders", "From"),
+                ("metadataHeaders", "To"),
+                ("metadataHeaders", "Cc"),
                 ("metadataHeaders", "Subject"),
                 ("metadataHeaders", "Date"),
+                ("metadataHeaders", "Message-ID"),
                 ("metadataHeaders", "List-Unsubscribe"),
+                ("metadataHeaders", "List-ID"),
                 ("metadataHeaders", "Precedence"),
+                ("metadataHeaders", "Auto-Submitted"),
+                ("metadataHeaders", "Reply-To"),
+                ("metadataHeaders", "Return-Path"),
                 ("metadataHeaders", "In-Reply-To"),
+                ("metadataHeaders", "References"),
+                ("metadataHeaders", "Received"),
+                ("metadataHeaders", "Authentication-Results"),
             ])
             .send()
             .await?
@@ -569,21 +579,36 @@ fn adapt_envelope(msg: &Value) -> Option<EmailEnvelope> {
     let mut from = String::new();
     let mut subject = String::new();
     let mut list_unsub: Option<String> = None;
+    let mut list_id: Option<String> = None;
     let mut precedence_bulk = false;
     let mut in_reply_to: Option<String> = None;
+    let mut auth_results: Option<String> = None;
+    let mut auto_submitted = false;
 
     for h in headers {
         match h["name"].as_str().unwrap_or("").to_lowercase().as_str() {
             "from" => from = h["value"].as_str().unwrap_or("").to_owned(),
             "subject" => subject = h["value"].as_str().unwrap_or("").to_owned(),
             "list-unsubscribe" => list_unsub = Some(h["value"].as_str().unwrap_or("").to_owned()),
+            "list-id" => list_id = Some(h["value"].as_str().unwrap_or("").to_owned()),
             "precedence" => {
                 let v = h["value"].as_str().unwrap_or("").to_lowercase();
                 if matches!(v.as_str(), "bulk" | "list" | "junk") {
                     precedence_bulk = true;
                 }
             }
+            "auto-submitted" => {
+                let v = h["value"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase();
+                auto_submitted = !v.is_empty() && v != "no";
+            }
             "in-reply-to" => in_reply_to = Some(h["value"].as_str().unwrap_or("").to_owned()),
+            "authentication-results" => {
+                auth_results = Some(h["value"].as_str().unwrap_or("").to_owned())
+            }
             _ => {}
         }
     }
@@ -606,9 +631,9 @@ fn adapt_envelope(msg: &Value) -> Option<EmailEnvelope> {
             subject: subject.clone(),
             from_address: from.clone(),
             list_unsubscribe: list_unsub,
-            precedence_bulk,
+            precedence_bulk: precedence_bulk || list_id.is_some() || auto_submitted,
             in_reply_to: in_reply_to.clone(),
-            dmarc_pass: true,
+            dmarc_pass: auth_passed(auth_results.as_deref(), "dmarc"),
         },
         relationship: None,
         from_domain,
@@ -641,6 +666,13 @@ fn adapt_envelope(msg: &Value) -> Option<EmailEnvelope> {
         origin_country: None,
         origin_city: None,
     })
+}
+
+fn auth_passed(value: Option<&str>, mechanism: &str) -> bool {
+    let Some(raw) = value else { return false };
+    let lower = raw.to_ascii_lowercase();
+    let needle = format!("{mechanism}=pass");
+    lower.contains(&needle)
 }
 
 // ── Phase 2a: full body fetch ─────────────────────────────────────────────────

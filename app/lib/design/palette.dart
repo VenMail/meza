@@ -106,7 +106,7 @@ class PrivacyLightState {
   static const PrivacyLightState askedForHand = PrivacyLightState(
     color: MezaColors.accentEmber,
     phrase: 'I asked for a hand with that.',
-    detail: "I asked a language model to help me say that more warmly. Nothing about the people in your life was sent.",
+    detail: 'I asked a language model to help me say that more warmly. Nothing about the people in your life was sent.',
   );
 
   /// Stone — offline or disabled

@@ -142,7 +142,10 @@ impl InMemoryAttemptLedger {
     /// Administratively lock a device until `until_unix`. Useful for
     /// manual incident response — stolen-device reports.
     pub fn manual_lock(&self, user: UserId, device: DeviceId, until_unix: i64) {
-        self.state.write().manual_locks.insert((user, device), until_unix);
+        self.state
+            .write()
+            .manual_locks
+            .insert((user, device), until_unix);
     }
 
     /// Drop the manual lock.
@@ -183,7 +186,12 @@ impl AttemptLedger for InMemoryAttemptLedger {
                 let lock_end = s
                     .fails
                     .get(&(user, device))
-                    .and_then(|v| v.iter().filter(|t| now_unix - **t < self.window_secs).min().copied())
+                    .and_then(|v| {
+                        v.iter()
+                            .filter(|t| now_unix - **t < self.window_secs)
+                            .min()
+                            .copied()
+                    })
                     .map(|t| t + self.window_secs)
                     .unwrap_or(now_unix + self.window_secs);
                 return Ok(RateLimitDecision::Locked {
@@ -312,7 +320,9 @@ mod tests {
         let me = DeviceId::new();
         // Attacker burns their three.
         for i in 0..3 {
-            l.record(u, attacker, AttemptOutcome::Fail, 100 + i).await.unwrap();
+            l.record(u, attacker, AttemptOutcome::Fail, 100 + i)
+                .await
+                .unwrap();
         }
         // My device still has a full budget.
         let out = l.check(u, me, 110).await.unwrap();

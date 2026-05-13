@@ -24,18 +24,10 @@ pub trait MemoryStore: Send + Sync {
 
     /// Retrieve the top-K nearest snippets for a query. Server-side k is
     /// clamped to [`RetrievalQuery::MAX_TOP_K`].
-    async fn retrieve(
-        &self,
-        user: UserId,
-        q: &RetrievalQuery,
-    ) -> Result<Vec<MemorySnippet>>;
+    async fn retrieve(&self, user: UserId, q: &RetrievalQuery) -> Result<Vec<MemorySnippet>>;
 
     /// Synchronous forget. Returns a receipt the caller can surface.
-    async fn forget(
-        &self,
-        user: UserId,
-        scope: ForgetScope,
-    ) -> Result<ForgetReceipt>;
+    async fn forget(&self, user: UserId, scope: ForgetScope) -> Result<ForgetReceipt>;
 
     /// Current monotonic memory version for a user. Bumped on every
     /// capture and on every forget. The L3 cache keys on this.
@@ -77,11 +69,7 @@ impl MemoryStore for InMemoryStore {
         Ok(id)
     }
 
-    async fn retrieve(
-        &self,
-        user: UserId,
-        q: &RetrievalQuery,
-    ) -> Result<Vec<MemorySnippet>> {
+    async fn retrieve(&self, user: UserId, q: &RetrievalQuery) -> Result<Vec<MemorySnippet>> {
         let k = q.top_k.min(RetrievalQuery::MAX_TOP_K);
         let guard = self.inner.read();
         let Some(bucket) = guard.get(&user) else {
@@ -115,11 +103,7 @@ impl MemoryStore for InMemoryStore {
             .collect())
     }
 
-    async fn forget(
-        &self,
-        user: UserId,
-        scope: ForgetScope,
-    ) -> Result<ForgetReceipt> {
+    async fn forget(&self, user: UserId, scope: ForgetScope) -> Result<ForgetReceipt> {
         let mut guard = self.inner.write();
         let bucket = guard.entry(user).or_default();
         let before = bucket.memories.len() as u64;
@@ -232,8 +216,14 @@ mod tests {
                 labels: vec![],
             }
         };
-        store.capture(user, make(vec![1.0, 0.0, 0.0, 0.0])).await.unwrap();
-        store.capture(user, make(vec![0.0, 1.0, 0.0, 0.0])).await.unwrap();
+        store
+            .capture(user, make(vec![1.0, 0.0, 0.0, 0.0]))
+            .await
+            .unwrap();
+        store
+            .capture(user, make(vec![0.0, 1.0, 0.0, 0.0]))
+            .await
+            .unwrap();
 
         let query = make(vec![0.99, 0.1, 0.0, 0.0]);
         let results = store

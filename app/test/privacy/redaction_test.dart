@@ -10,7 +10,7 @@ void main() {
     });
 
     test('replaces phone numbers', () {
-      final r = redact("her number is +1 (415) 555-0199 if you need it");
+      final r = redact('her number is +1 (415) 555-0199 if you need it');
       expect(r.spans.single.category, 'phone');
       expect(r.redacted, contains('⟨phone⟩'));
       expect(r.redacted, isNot(contains('555')));

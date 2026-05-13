@@ -27,6 +27,8 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../companion/meza_speech.dart';
 import '../companion/meza_visemes.dart';
 import '../diag/voice_latency.dart';
+import 'web_pcm_player_stub.dart'
+    if (dart.library.html) 'web_pcm_player_web.dart';
 
 @immutable
 class TimedViseme {
@@ -49,23 +51,24 @@ class RtTtsClient {
   final int sampleRate;
   final String _wsUrl;
 
-  final _player = AudioPlayer();
+  late final AudioPlayer? _player = kIsWeb ? null : AudioPlayer();
   WebSocketChannel? _ws;
   StreamSubscription<dynamic>? _wsSub;
   Timer? _visemeTimer;
   int _gen = 0;
   bool _disposed = false;
 
-  /// Speak [text]. Returns when playback completes or is cancelled.
+  /// Speak [text]. Returns true when relay audio plays successfully.
   /// If [driver] is supplied, real phoneme-aligned visemes drive the
   /// mouth during playback (Cartesia path) — or faked visemes on the
   /// Kokoro fallback (gateway emits those).
-  Future<void> speak(
+  Future<bool> speak(
     String text, {
     SpeechDriver? driver,
     bool faceTuckAtEnd = false,
+    String? voice,
   }) async {
-    if (_disposed || text.trim().isEmpty) return;
+    if (_disposed || text.trim().isEmpty) return false;
     final myGen = ++_gen;
     await _teardownSocket();
 
@@ -78,7 +81,7 @@ class RtTtsClient {
       _ws = WebSocketChannel.connect(Uri.parse(_wsUrl));
     } catch (e) {
       debugPrint('rt_tts: connect failed $e');
-      return;
+      return false;
     }
 
     _wsSub = _ws!.stream.listen((data) {
@@ -89,26 +92,22 @@ class RtTtsClient {
         switch (v['type'] as String?) {
           case 'ready':
             backend = v['backend'] as String?;
-            break;
           case 'viseme':
             final shape = v['shape'] as String? ?? 'rest';
             final offset = (v['offset_ms'] as num?)?.toInt() ?? 0;
             final dur = (v['duration_ms'] as num?)?.toInt() ?? 60;
             visemes.add(TimedViseme(_shapeFromName(shape), offset, dur));
-            break;
           case 'complete':
             if (!done.isCompleted) done.complete();
-            break;
           case 'error':
             debugPrint('rt_tts: backend error ${v['message']}');
             if (!done.isCompleted) done.complete();
-            break;
         }
       } else if (data is List<int>) {
         if (pcm.isEmpty) VoiceLatencyTracker.instance.ttsFirstAudio();
         pcm.add(data);
       }
-    }, onError: (e) {
+    }, onError: (Object e) {
       debugPrint('rt_tts: ws error $e');
       if (!done.isCompleted) done.complete();
     }, onDone: () {
@@ -119,36 +118,45 @@ class RtTtsClient {
       _ws!.sink.add(jsonEncode({
         'type': 'speak',
         'text': text,
-        'voice': voice,
+        'voice': voice ?? this.voice,
         'speed': speed,
       }));
     } catch (e) {
       debugPrint('rt_tts: send speak failed $e');
-      return;
+      await _teardownSocket();
+      return false;
     }
 
     try {
-      await done.future.timeout(const Duration(seconds: 30));
+      const synthTimeout =
+          kIsWeb ? Duration(seconds: 12) : Duration(seconds: 30);
+      await done.future.timeout(synthTimeout);
     } on TimeoutException {
       debugPrint('rt_tts: synth timeout');
     }
-    if (_gen != myGen || _disposed) return;
+    if (_gen != myGen || _disposed) return false;
 
     final bytes = pcm.takeBytes();
     if (bytes.isEmpty) {
       debugPrint('rt_tts: no PCM from $backend');
-      return;
+      await _teardownSocket();
+      return false;
     }
     final wav = _pcmToWav(bytes, sampleRate: sampleRate);
 
+    var played = false;
     try {
-      await _player.stop();
-      await _player.setAudioSource(_BytesAudioSource(wav, 'audio/wav'));
-      final playFuture = _player.play();
       if (driver != null && visemes.isNotEmpty) {
         _scheduleVisemes(driver, visemes, myGen);
       }
-      await playFuture;
+      if (kIsWeb) {
+        played = await playWebPcm16(bytes, sampleRate: sampleRate);
+      } else {
+        await _player!.stop();
+        await _player.setAudioSource(_BytesAudioSource(wav, 'audio/wav'));
+        await _player.play();
+        played = true;
+      }
     } catch (e) {
       debugPrint('rt_tts: play error $e');
     } finally {
@@ -159,8 +167,11 @@ class RtTtsClient {
     if (faceTuckAtEnd && driver != null && _gen == myGen && !_disposed) {
       driver.cancel();
     }
-    VoiceLatencyTracker.instance.ttsComplete();
+    if (played) {
+      VoiceLatencyTracker.instance.ttsComplete();
+    }
     await _teardownSocket();
+    return played;
   }
 
   Future<void> stop() async {
@@ -172,7 +183,11 @@ class RtTtsClient {
     } catch (_) {}
     await _teardownSocket();
     try {
-      await _player.stop();
+      if (kIsWeb) {
+        await stopWebPcm16();
+      } else {
+        await _player!.stop();
+      }
     } catch (_) {}
   }
 
@@ -180,7 +195,11 @@ class RtTtsClient {
     _disposed = true;
     await stop();
     try {
-      await _player.dispose();
+      if (kIsWeb) {
+        await stopWebPcm16();
+      } else {
+        await _player!.dispose();
+      }
     } catch (_) {}
   }
 
@@ -199,7 +218,8 @@ class RtTtsClient {
         t.cancel();
         return;
       }
-      while (i < visemes.length && visemes[i].offsetMs <= sw.elapsedMilliseconds) {
+      while (
+          i < visemes.length && visemes[i].offsetMs <= sw.elapsedMilliseconds) {
         driver.cancel(); // drop any prior scheduled loop
         // Direct set — SpeechDriver exposes setViseme via the underlying
         // controller; use its public speak() path with a single event.

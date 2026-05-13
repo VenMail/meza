@@ -8,10 +8,14 @@
 // Public surface: one class ([MezaTts]) and one Riverpod provider
 // ([mezaTtsProvider]) so the whole app shares one client.
 
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/providers.dart';
 import '../companion/meza_speech.dart';
+import 'browser_tts_stub.dart' if (dart.library.html) 'browser_tts_web.dart';
 import 'rt_tts_client.dart';
 
 enum TtsAvailability {
@@ -24,12 +28,15 @@ class MezaTts {
   MezaTts._(this._client);
 
   final RtTtsClient _client;
-  TtsAvailability _availability = TtsAvailability.available;
+  final TtsAvailability _availability = TtsAvailability.available;
 
   TtsAvailability get availability => _availability;
 
-  static Future<MezaTts> init({required String gatewayBaseUrl}) async {
-    final client = RtTtsClient(gatewayBaseUrl: gatewayBaseUrl);
+  static Future<MezaTts> init({
+    required String gatewayBaseUrl,
+    required String voice,
+  }) async {
+    final client = RtTtsClient(gatewayBaseUrl: gatewayBaseUrl, voice: voice);
     return MezaTts._(client);
   }
 
@@ -40,12 +47,34 @@ class MezaTts {
     String text, {
     SpeechDriver? driver,
     bool faceTuckAtEnd = false,
+    String? voice,
   }) async {
-    await _client.speak(
+    final relay = _client.speak(
       text,
       driver: driver,
       faceTuckAtEnd: faceTuckAtEnd,
+      voice: voice,
     );
+    final played = kIsWeb
+        ? await relay.timeout(
+            const Duration(seconds: 12),
+            onTimeout: () {
+              unawaited(_client.stop());
+              return false;
+            },
+          )
+        : await relay;
+    if (played) return;
+
+    Future<void>? mouth;
+    if (driver != null) {
+      mouth = driver.speakText(text, faceTuckAtEnd: faceTuckAtEnd);
+    }
+    final spoke = await speakWithBrowserVoice(text);
+    if (!spoke) {
+      driver?.cancel();
+    }
+    await mouth;
   }
 
   Future<void> stop() async {
@@ -61,5 +90,8 @@ class MezaTts {
 
 final mezaTtsProvider = FutureProvider<MezaTts>((ref) {
   final base = ref.watch(gatewayBaseUrlProvider);
-  return MezaTts.init(gatewayBaseUrl: base);
+  final voice = ref.watch(mezaTtsVoiceProvider);
+  return MezaTts.init(gatewayBaseUrl: base, voice: voice);
 });
+
+final mezaTtsVoiceProvider = Provider<String>((ref) => 'warmer');

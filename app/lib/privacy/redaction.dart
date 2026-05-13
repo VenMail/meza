@@ -60,42 +60,42 @@ class RedactionResult {
 class _Patterns {
   // Email: RFC 5321-ish without being too pedantic.
   static final email = RegExp(
-    r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}",
+    r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}',
   );
 
   // Phone numbers: E.164-ish + common local formats. Accepts + optional
   // country, 9–15 digits with spaces/dashes/parens.
   static final phone = RegExp(
-    r"(?<!\d)(?:\+?\d[\d\-\s().]{8,14}\d)(?!\d)",
+    r'(?<!\d)(?:\+?\d[\d\-\s().]{8,14}\d)(?!\d)',
   );
 
   // URLs: http(s):// + domain + optional path. We do NOT redact bare
   // domains to avoid over-eating text like "We went to park.com." —
   // requires scheme.
   static final url = RegExp(
-    r"https?://[^\s<>()]+",
+    r'https?://[^\s<>()]+',
     caseSensitive: false,
   );
 
   // Credit card numbers: 13–19 digits, optional separators. We require
   // a Luhn check before counting a match, done in [redact].
   static final cardCandidate = RegExp(
-    r"(?<!\d)(?:\d[ \-]?){13,19}(?!\d)",
+    r'(?<!\d)(?:\d[ \-]?){13,19}(?!\d)',
   );
 
   // US SSN shape. We narrow geography as support grows.
   static final ssn = RegExp(
-    r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)",
+    r'(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)',
   );
 
   // IPv4 addresses.
   static final ipv4 = RegExp(
-    r"(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)",
+    r'(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)',
   );
 
   // IBANs. Coarse: 2 letters + 2 digits + 11..30 alphanumerics.
   static final iban = RegExp(
-    r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b",
+    r'\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b',
   );
 }
 
@@ -159,7 +159,7 @@ RedactionResult redact(String text) {
 /// Luhn mod-10 check for credit-card candidates. Strips spaces / dashes
 /// before computing.
 bool _luhnOk(String raw) {
-  final digits = raw.replaceAll(RegExp(r"[^0-9]"), '');
+  final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
   if (digits.length < 13 || digits.length > 19) return false;
   int sum = 0;
   bool dbl = false;

@@ -187,8 +187,11 @@ impl QuizGenerator {
         // Deterministic shuffle via the injected RNG.
         let mut order: Vec<usize> = (0..eligible.len()).collect();
         shuffle_with(&mut order, &mut rand_usize);
-        let picked: Vec<&MemoryFact> =
-            order.into_iter().take(n_target).map(|i| eligible[i]).collect();
+        let picked: Vec<&MemoryFact> = order
+            .into_iter()
+            .take(n_target)
+            .map(|i| eligible[i])
+            .collect();
 
         let mut questions = Vec::with_capacity(n_target);
         for f in picked {
@@ -326,7 +329,9 @@ mod tests {
     fn det_rand() -> impl FnMut(usize) -> usize {
         let mut s: u64 = 0xC0FFEE;
         move |n| {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             if n == 0 {
                 0
             } else {
@@ -349,7 +354,9 @@ mod tests {
     #[test]
     fn generates_minimum_five_questions_by_default() {
         let decoys: Vec<PersonId> = (0..6).map(|_| PersonId::new()).collect();
-        let facts: Vec<MemoryFact> = (0..6).map(|i| mcq_fact(&i.to_string(), decoys[i])).collect();
+        let facts: Vec<MemoryFact> = (0..6)
+            .map(|i| mcq_fact(&i.to_string(), decoys[i]))
+            .collect();
         let quiz = QuizGenerator::generate(
             &facts,
             &decoys,
@@ -365,7 +372,9 @@ mod tests {
     #[test]
     fn refuses_when_too_few_eligible_facts() {
         let decoys: Vec<PersonId> = (0..5).map(|_| PersonId::new()).collect();
-        let facts: Vec<MemoryFact> = (0..3).map(|i| mcq_fact(&i.to_string(), decoys[i])).collect();
+        let facts: Vec<MemoryFact> = (0..3)
+            .map(|i| mcq_fact(&i.to_string(), decoys[i]))
+            .collect();
         let err = QuizGenerator::generate(
             &facts,
             &decoys,
@@ -525,4 +534,3 @@ mod tests {
         assert_eq!(outcome, AnswerOutcome::Failed);
     }
 }
-

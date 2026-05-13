@@ -148,7 +148,9 @@ pub fn plan(s: &CheckinSignals) -> CheckinPlan {
         _ => 45,
     };
     let engagement_trim = (s.rolling_engagement.clamp(0.0, 1.0) * 20.0) as u32;
-    let duration = (base + gap_bump).saturating_sub(engagement_trim).clamp(15, 90);
+    let duration = (base + gap_bump)
+        .saturating_sub(engagement_trim)
+        .clamp(15, 90);
 
     let opener = if is_greeting_hour(s.local_hour) {
         CheckinOpener::TimeOfDay

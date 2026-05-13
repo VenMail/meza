@@ -49,7 +49,7 @@ pub mod rules;
 pub mod signals;
 pub mod voice;
 
-pub use bucket::{Bucket, Urgency, Verdict, Confidence};
+pub use bucket::{Bucket, Confidence, Urgency, Verdict};
 pub use signals::{EnvelopeSignals, HeaderFacts, RelationshipFacts};
 pub use voice::voice_digest;
 
@@ -122,9 +122,14 @@ fn derive_urgency(signals: &EnvelopeSignals, bucket: Bucket, current: Urgency) -
     // Explicit deadline words in subject always dominate. We strip
     // ASCII punctuation first so "URGENT:" and "URGENT!" still hit.
     let subject_lower = signals.headers.subject.to_ascii_lowercase();
-    let urgent_match = subject_lower.split(|c: char| !c.is_ascii_alphanumeric()).any(|t| {
-        matches!(t, "urgent" | "asap" | "deadline" | "today" | "now" | "immediately")
-    });
+    let urgent_match = subject_lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|t| {
+            matches!(
+                t,
+                "urgent" | "asap" | "deadline" | "today" | "now" | "immediately"
+            )
+        });
     if urgent_match {
         return Urgency::High;
     }

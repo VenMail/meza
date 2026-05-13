@@ -71,7 +71,11 @@ impl DiscoverRunner {
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
-        Self { sources: Vec::new(), catalog, http }
+        Self {
+            sources: Vec::new(),
+            catalog,
+            http,
+        }
     }
 
     pub fn with_source(mut self, source: Arc<dyn OpportunitySource>) -> Self {
@@ -111,7 +115,12 @@ impl DiscoverRunner {
                                 }
                             }
                         }
-                        DiscoverReport { source: name, fetched, written, error: None }
+                        DiscoverReport {
+                            source: name,
+                            fetched,
+                            written,
+                            error: None,
+                        }
                     }
                     Err(e) => DiscoverReport {
                         source: name,

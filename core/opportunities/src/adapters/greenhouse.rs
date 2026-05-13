@@ -41,13 +41,19 @@ impl OpportunitySource for GreenhouseSource {
         let mut out = Vec::new();
         for slug in &self.slugs {
             let url = format!("https://boards-api.greenhouse.io/v1/boards/{slug}/jobs");
-            let Ok(resp) = http.get(&url).send().await else { continue };
-            let Ok(raw) = resp.json::<Value>().await else { continue };
+            let Ok(resp) = http.get(&url).send().await else {
+                continue;
+            };
+            let Ok(raw) = resp.json::<Value>().await else {
+                continue;
+            };
             let Some(jobs) = raw.get("jobs").and_then(Value::as_array) else {
                 continue;
             };
             for j in jobs {
-                let Some(id) = j.get("id").and_then(Value::as_i64) else { continue };
+                let Some(id) = j.get("id").and_then(Value::as_i64) else {
+                    continue;
+                };
                 let title = j
                     .get("title")
                     .and_then(Value::as_str)

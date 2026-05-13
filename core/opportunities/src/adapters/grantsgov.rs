@@ -42,8 +42,13 @@ impl OpportunitySource for GrantsGovSource {
 
         let mut out = Vec::with_capacity(list.len());
         for g in list {
-            let Some(id) = g.get("id").and_then(|v| v.as_i64().map(|n| n.to_string())
-                .or_else(|| v.as_str().map(str::to_owned))) else { continue };
+            let Some(id) = g.get("id").and_then(|v| {
+                v.as_i64()
+                    .map(|n| n.to_string())
+                    .or_else(|| v.as_str().map(str::to_owned))
+            }) else {
+                continue;
+            };
             let title = g
                 .get("title")
                 .and_then(Value::as_str)
@@ -77,12 +82,8 @@ impl OpportunitySource for GrantsGovSource {
                 summary,
                 apply_url,
                 tags: vec!["grant".into(), "federal".into()],
-                closes_at_unix: parse_mdy(
-                    g.get("closeDate").and_then(Value::as_str).unwrap_or(""),
-                ),
-                posted_at_unix: parse_mdy(
-                    g.get("openDate").and_then(Value::as_str).unwrap_or(""),
-                ),
+                closes_at_unix: parse_mdy(g.get("closeDate").and_then(Value::as_str).unwrap_or("")),
+                posted_at_unix: parse_mdy(g.get("openDate").and_then(Value::as_str).unwrap_or("")),
                 raw_json: g.to_string(),
             });
         }

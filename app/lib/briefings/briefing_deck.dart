@@ -123,7 +123,6 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
         case SttEventKind.partial:
         case SttEventKind.finalResult:
           _pendingTranscript = ev.text;
-          break;
         case SttEventKind.error:
           if (mounted) {
             setState(() {
@@ -133,7 +132,6 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
                   'Check permissions and try again.';
             });
           }
-          break;
         case SttEventKind.ready:
         case SttEventKind.closed:
           break;
@@ -412,13 +410,7 @@ class _CardFace extends StatelessWidget {
           const SizedBox(height: 10),
           Expanded(
             child: SingleChildScrollView(
-              child: Text(
-                card.body,
-                style: MezaTypography.bodyLarge.copyWith(
-                  color: MezaColors.inkPrimary.withValues(alpha: 0.86),
-                  height: 1.45,
-                ),
-              ),
+              child: _BucketSummary(card: card, palette: palette),
             ),
           ),
           const SizedBox(height: 12),
@@ -500,6 +492,190 @@ class _ExploreEmailsButton extends ConsumerWidget {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => EmailExplorationView(card: card, envelopes: envelopes),
     ));
+  }
+}
+
+class _BucketSummary extends StatelessWidget {
+  const _BucketSummary({required this.card, required this.palette});
+
+  final BriefingCard card;
+  final VoicePalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    if (card.dayBuckets.isEmpty) {
+      return Text(
+        card.body,
+        style: MezaTypography.bodyLarge.copyWith(
+          color: MezaColors.inkPrimary.withValues(alpha: 0.86),
+          height: 1.45,
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final bucket in card.dayBuckets.take(3)) ...[
+          _BucketHeader(
+            category: card.category,
+            bucket: bucket,
+            palette: palette,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            bucket.summary150.isNotEmpty ? bucket.summary150 : card.body,
+            style: MezaTypography.bodyLarge.copyWith(
+              color: MezaColors.inkPrimary.withValues(alpha: 0.9),
+              height: 1.38,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (bucket.namedAtoms.isNotEmpty)
+            _NamedAtomList(atoms: bucket.namedAtoms),
+          if (bucket.groupedAtoms.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _GroupedAtomWrap(groups: bucket.groupedAtoms),
+          ],
+          if (bucket != card.dayBuckets.take(3).last) ...[
+            const SizedBox(height: 16),
+            Divider(
+              height: 1,
+              color: MezaColors.inkSubtle.withValues(alpha: 0.14),
+            ),
+            const SizedBox(height: 16),
+          ],
+        ],
+      ],
+    );
+  }
+}
+
+class _BucketHeader extends StatelessWidget {
+  const _BucketHeader({
+    required this.category,
+    required this.bucket,
+    required this.palette,
+  });
+
+  final BriefingCategory category;
+  final DayBucket bucket;
+  final VoicePalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = bucket.truncated
+        ? '${bucket.mailCountShown} of ${bucket.mailCountTotal}'
+        : '${bucket.mailCountTotal}';
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          bucket.dayLabel,
+          style: MezaTypography.labelLarge.copyWith(
+            color: MezaColors.inkPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            color: palette.primary.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            '${category.label} - $count',
+            style: MezaTypography.labelSmall.copyWith(
+              color: palette.primary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _NamedAtomList extends StatelessWidget {
+  const _NamedAtomList({required this.atoms});
+  final List<NamedAtom> atoms;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final atom in atoms.take(4))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: RichText(
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              text: TextSpan(
+                style: MezaTypography.bodyMedium.copyWith(
+                  color: MezaColors.inkMuted,
+                  height: 1.25,
+                ),
+                children: [
+                  TextSpan(
+                    text: atom.contact,
+                    style: const TextStyle(
+                      color: MezaColors.inkPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  TextSpan(text: ' ${atom.atom}'),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _GroupedAtomWrap extends StatelessWidget {
+  const _GroupedAtomWrap({required this.groups});
+  final List<GroupedAtom> groups;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final group in groups.take(4))
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: MezaColors.surfaceVoid,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(
+                color: MezaColors.inkSubtle.withValues(alpha: 0.16),
+              ),
+            ),
+            child: Text(
+              _groupLabel(group),
+              style: MezaTypography.labelSmall.copyWith(
+                color: MezaColors.inkMuted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _groupLabel(GroupedAtom group) {
+    final names = group.names;
+    if (names != null && names.isNotEmpty) {
+      final preview = names.take(3).join(', ');
+      return '${group.label} (${group.count}): $preview';
+    }
+    return '${group.label} (${group.count})';
   }
 }
 
@@ -613,7 +789,7 @@ class _SwipeableEmailItem extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Icon(Icons.archive_outlined, color: MezaColors.accentEmber),
+            const Icon(Icons.archive_outlined, color: MezaColors.accentEmber),
           ],
         ),
       ),
@@ -633,10 +809,14 @@ class _SwipeableEmailItem extends ConsumerWidget {
               read: envelope.unread,
               nowMs: nowMs,
             );
+            if (envelope.unread) {
+              await _ackActed(ref);
+            }
             messenger.showSnackBar(
               SnackBar(
-                content: Text(
-                    envelope.unread ? 'Marked as read' : 'Marked as unread'),
+                content: Text(envelope.unread
+                    ? 'Mark read queued'
+                    : 'Mark unread queued'),
                 duration: const Duration(seconds: 2),
               ),
             );
@@ -646,9 +826,10 @@ class _SwipeableEmailItem extends ConsumerWidget {
               messageId: envelope.id,
               nowMs: nowMs,
             );
+            await _ackActed(ref);
             messenger.showSnackBar(
               SnackBar(
-                content: const Text('Archived'),
+                content: const Text('Archive queued'),
                 duration: const Duration(seconds: 2),
                 action: SnackBarAction(
                   label: 'Undo',
@@ -689,6 +870,19 @@ class _SwipeableEmailItem extends ConsumerWidget {
         onTap: onTap,
       ),
     );
+  }
+
+  Future<void> _ackActed(WidgetRef ref) async {
+    try {
+      final client = ref.read(gatewayClientProvider);
+      final userId = ref.read(currentUserIdProvider);
+      await client.ackBriefedItems(
+        userId: userId,
+        emailIds: [envelope.id],
+      );
+    } catch (_) {
+      // The local optimistic action is still valid if the ack call fails.
+    }
   }
 }
 

@@ -51,7 +51,11 @@ impl InMemoryContactHistory {
 #[async_trait]
 impl ContactHistory for InMemoryContactHistory {
     async fn has_ever_sent(&self, user: UserId, person: PersonId) -> bool {
-        self.inner.read().get(&(user, person)).copied().unwrap_or(false)
+        self.inner
+            .read()
+            .get(&(user, person))
+            .copied()
+            .unwrap_or(false)
     }
     async fn mark_sent(&self, user: UserId, person: PersonId) {
         self.inner.write().insert((user, person), true);
@@ -277,9 +281,9 @@ impl OutreachEngine {
             Err(e) => {
                 let msg = format!("{e}");
                 let api_err = match &e {
-                    DeliveryError::Transport(_) => OutreachError::Delivery(
-                        "transport error — please re-draft".into(),
-                    ),
+                    DeliveryError::Transport(_) => {
+                        OutreachError::Delivery("transport error — please re-draft".into())
+                    }
                     _ => OutreachError::Delivery(msg.clone()),
                 };
                 (Outcome::FailedWith(msg), Err(api_err))
@@ -363,11 +367,7 @@ mod tests {
         let map: HashMap<_, _> = grants.into_iter().map(|g| (g.id, g)).collect();
         let history = Arc::new(InMemoryContactHistory::new());
         (
-            OutreachEngine::new(
-                Arc::new(StaticConsent(map)),
-                history.clone(),
-                deliverer,
-            ),
+            OutreachEngine::new(Arc::new(StaticConsent(map)), history.clone(), deliverer),
             history,
         )
     }
@@ -376,10 +376,7 @@ mod tests {
     async fn draft_refuses_empty_body() {
         let user = UserId::new();
         let grant = active_grant(user);
-        let (e, _) = engine_with_grants(
-            vec![grant.clone()],
-            Arc::new(MockDeliverer::new("mock")),
-        );
+        let (e, _) = engine_with_grants(vec![grant.clone()], Arc::new(MockDeliverer::new("mock")));
         let err = e
             .draft(&DraftRequest {
                 user,
@@ -397,10 +394,7 @@ mod tests {
     async fn draft_refuses_revoked_grant() {
         let user = UserId::new();
         let grant = revoked_grant(user);
-        let (e, _) = engine_with_grants(
-            vec![grant.clone()],
-            Arc::new(MockDeliverer::new("mock")),
-        );
+        let (e, _) = engine_with_grants(vec![grant.clone()], Arc::new(MockDeliverer::new("mock")));
         let err = e
             .draft(&DraftRequest {
                 user,
@@ -418,10 +412,7 @@ mod tests {
     async fn draft_refuses_first_contact_without_ack() {
         let user = UserId::new();
         let grant = active_grant(user);
-        let (e, _) = engine_with_grants(
-            vec![grant.clone()],
-            Arc::new(MockDeliverer::new("mock")),
-        );
+        let (e, _) = engine_with_grants(vec![grant.clone()], Arc::new(MockDeliverer::new("mock")));
         let err = e
             .draft(&DraftRequest {
                 user,
@@ -473,10 +464,8 @@ mod tests {
         let user = UserId::new();
         let grant = active_grant(user);
         let person = PersonId::new();
-        let (e, history) = engine_with_grants(
-            vec![grant.clone()],
-            Arc::new(MockDeliverer::new("mock")),
-        );
+        let (e, history) =
+            engine_with_grants(vec![grant.clone()], Arc::new(MockDeliverer::new("mock")));
         // Pretend we already sent once.
         history.mark_sent(user, person).await;
         let d = e
@@ -521,10 +510,7 @@ mod tests {
     async fn approve_refuses_wrong_state() {
         let user = UserId::new();
         let grant = active_grant(user);
-        let (e, _) = engine_with_grants(
-            vec![grant.clone()],
-            Arc::new(MockDeliverer::new("mock")),
-        );
+        let (e, _) = engine_with_grants(vec![grant.clone()], Arc::new(MockDeliverer::new("mock")));
         let d = e
             .draft(&DraftRequest {
                 user,

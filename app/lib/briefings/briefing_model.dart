@@ -15,20 +15,20 @@ enum BriefingCategory {
   newsInterests;
 
   static BriefingCategory fromJson(String s) => switch (s) {
-    'personal'       => BriefingCategory.personal,
-    'career'         => BriefingCategory.career,
-    'news_interests' => BriefingCategory.newsInterests,
-    // Backwards compatibility with old category names
-    'news'           => BriefingCategory.newsInterests,
-    'relationships'  => BriefingCategory.personal,
-    _                => BriefingCategory.personal,
-  };
+        'personal' => BriefingCategory.personal,
+        'career' => BriefingCategory.career,
+        'news_interests' => BriefingCategory.newsInterests,
+        // Backwards compatibility with old category names
+        'news' => BriefingCategory.newsInterests,
+        'relationships' => BriefingCategory.personal,
+        _ => BriefingCategory.personal,
+      };
 
   String get label => switch (this) {
-    BriefingCategory.personal      => 'Inbox',
-    BriefingCategory.career        => 'Opportunities',
-    BriefingCategory.newsInterests => 'News',
-  };
+        BriefingCategory.personal => 'Personal',
+        BriefingCategory.career => 'Career',
+        BriefingCategory.newsInterests => 'News & Interests',
+      };
 }
 
 /// Why a [NamedAtom] was promoted out of the grouped tail. Drives the
@@ -41,12 +41,12 @@ enum ReasonTier {
   checkIn;
 
   static ReasonTier fromJson(String? s) => switch (s) {
-    'action'        => ReasonTier.action,
-    'active_thread' => ReasonTier.activeThread,
-    'open_ask'      => ReasonTier.openAsk,
-    'check_in'      => ReasonTier.checkIn,
-    _               => ReasonTier.action,
-  };
+        'action' => ReasonTier.action,
+        'active_thread' => ReasonTier.activeThread,
+        'open_ask' => ReasonTier.openAsk,
+        'check_in' => ReasonTier.checkIn,
+        _ => ReasonTier.action,
+      };
 }
 
 /// Action kinds for recommended actions on a briefing card.
@@ -63,18 +63,18 @@ enum RecommendedActionKind {
   markDone;
 
   static RecommendedActionKind fromJson(String? s) => switch (s) {
-    'reply'          => RecommendedActionKind.reply,
-    'reply_all'      => RecommendedActionKind.replyAll,
-    'decline'        => RecommendedActionKind.decline,
-    'accept_meeting' => RecommendedActionKind.acceptMeeting,
-    'propose_time'   => RecommendedActionKind.proposeTime,
-    'archive'        => RecommendedActionKind.archive,
-    'snooze'         => RecommendedActionKind.snooze,
-    'unsubscribe'    => RecommendedActionKind.unsubscribe,
-    'forward_to'     => RecommendedActionKind.forwardTo,
-    'mark_done'      => RecommendedActionKind.markDone,
-    _                => RecommendedActionKind.reply,
-  };
+        'reply' => RecommendedActionKind.reply,
+        'reply_all' => RecommendedActionKind.replyAll,
+        'decline' => RecommendedActionKind.decline,
+        'accept_meeting' => RecommendedActionKind.acceptMeeting,
+        'propose_time' => RecommendedActionKind.proposeTime,
+        'archive' => RecommendedActionKind.archive,
+        'snooze' => RecommendedActionKind.snooze,
+        'unsubscribe' => RecommendedActionKind.unsubscribe,
+        'forward_to' => RecommendedActionKind.forwardTo,
+        'mark_done' => RecommendedActionKind.markDone,
+        _ => RecommendedActionKind.reply,
+      };
 }
 
 /// Confidence level for a recommended action.
@@ -84,11 +84,11 @@ enum RecommendedConfidence {
   low;
 
   static RecommendedConfidence fromJson(String? s) => switch (s) {
-    'high'   => RecommendedConfidence.high,
-    'medium' => RecommendedConfidence.medium,
-    'low'    => RecommendedConfidence.low,
-    _        => RecommendedConfidence.medium,
-  };
+        'high' => RecommendedConfidence.high,
+        'medium' => RecommendedConfidence.medium,
+        'low' => RecommendedConfidence.low,
+        _ => RecommendedConfidence.medium,
+      };
 }
 
 /// A recommended action attached to a briefing card.
@@ -100,6 +100,7 @@ class RecommendedAction {
   final String? bodyDraft;
   final String rationale;
   final RecommendedConfidence confidence;
+  final ActionPlan? actionPlan;
 
   const RecommendedAction({
     required this.kind,
@@ -107,17 +108,119 @@ class RecommendedAction {
     this.bodyDraft,
     required this.rationale,
     required this.confidence,
+    this.actionPlan,
   });
 
-  factory RecommendedAction.fromJson(Map<String, dynamic> j) => RecommendedAction(
+  factory RecommendedAction.fromJson(Map<String, dynamic> j) =>
+      RecommendedAction(
         kind: RecommendedActionKind.fromJson(j['kind'] as String?),
         verbLabel: (j['verb_label'] as String?) ?? '',
         bodyDraft: j['body_draft'] as String?,
         rationale: (j['rationale'] as String?) ?? '',
         confidence: RecommendedConfidence.fromJson(j['confidence'] as String?),
+        actionPlan: j['action_plan'] is Map
+            ? ActionPlan.fromJson(
+                (j['action_plan'] as Map).cast<String, dynamic>(),
+              )
+            : null,
       );
 
   bool get hasBodyDraft => bodyDraft != null && bodyDraft!.isNotEmpty;
+}
+
+@immutable
+class ActionPlan {
+  final String id;
+  final String type;
+  final String risk;
+  final RecommendedConfidence confidence;
+  final bool requiresApproval;
+  final List<String> recipients;
+  final String? draft;
+  final List<ProviderOpPlan> providerOps;
+  final List<String> citations;
+  final String reasoningSummary;
+  final UndoPlan? undoPlan;
+  final int? expiresAtUnix;
+  final String feedbackState;
+
+  const ActionPlan({
+    required this.id,
+    required this.type,
+    required this.risk,
+    required this.confidence,
+    required this.requiresApproval,
+    required this.recipients,
+    this.draft,
+    required this.providerOps,
+    required this.citations,
+    required this.reasoningSummary,
+    this.undoPlan,
+    this.expiresAtUnix,
+    required this.feedbackState,
+  });
+
+  factory ActionPlan.fromJson(Map<String, dynamic> j) => ActionPlan(
+        id: (j['id'] as String?) ?? '',
+        type: (j['type'] as String?) ?? '',
+        risk: (j['risk'] as String?) ?? 'medium',
+        confidence: RecommendedConfidence.fromJson(j['confidence'] as String?),
+        requiresApproval: (j['requires_approval'] as bool?) ?? true,
+        recipients: ((j['recipients'] as List?) ?? const <Object?>[])
+            .whereType<String>()
+            .toList(growable: false),
+        draft: j['draft'] as String?,
+        providerOps: ((j['provider_ops'] as List?) ?? const <Object?>[])
+            .whereType<Map<Object?, Object?>>()
+            .map((m) => ProviderOpPlan.fromJson(m.cast<String, dynamic>()))
+            .toList(growable: false),
+        citations: ((j['citations'] as List?) ?? const <Object?>[])
+            .whereType<String>()
+            .toList(growable: false),
+        reasoningSummary: (j['reasoning_summary'] as String?) ?? '',
+        undoPlan: j['undo_plan'] is Map
+            ? UndoPlan.fromJson((j['undo_plan'] as Map).cast<String, dynamic>())
+            : null,
+        expiresAtUnix: (j['expires_at_unix'] as num?)?.toInt(),
+        feedbackState: (j['feedback_state'] as String?) ?? 'unreviewed',
+      );
+}
+
+@immutable
+class ProviderOpPlan {
+  final String provider;
+  final String op;
+  final Map<String, dynamic> payload;
+
+  const ProviderOpPlan({
+    required this.provider,
+    required this.op,
+    required this.payload,
+  });
+
+  factory ProviderOpPlan.fromJson(Map<String, dynamic> j) => ProviderOpPlan(
+        provider: (j['provider'] as String?) ?? '',
+        op: (j['op'] as String?) ?? '',
+        payload: j['payload'] is Map
+            ? (j['payload'] as Map).cast<String, dynamic>()
+            : const <String, dynamic>{},
+      );
+}
+
+@immutable
+class UndoPlan {
+  final bool available;
+  final String description;
+
+  const UndoPlan({
+    required this.available,
+    required this.description,
+  });
+
+  factory UndoPlan.fromJson(Map<String, dynamic> j) => UndoPlan(
+        available: (j['available'] as bool?) ?? false,
+        description: (j['description'] as String?) ?? '',
+      );
 }
 
 /// Sender geography tag from the Received-chain GeoIP decode.
@@ -150,7 +253,7 @@ class GeoTag {
 @immutable
 class NamedAtom {
   final String contact; // voice tag from relationships.md ("Marcel")
-  final String atom;    // ≤8-word verb-led clause
+  final String atom; // ≤8-word verb-led clause
   final String mailId;
   final ReasonTier reasonTier;
 
@@ -201,12 +304,12 @@ class GroupedAtom {
 /// One day-bucket of a card's content. A card always has ≥1 bucket.
 @immutable
 class DayBucket {
-  final String dayLabel;       // "Today" | "Yesterday" | "Mon Apr 21"
+  final String dayLabel; // "Today" | "Yesterday" | "Mon Apr 21"
   final int dayStartUnix;
   final int dayEndUnix;
-  final int mailCountTotal;    // true count before truncation
-  final int mailCountShown;    // ≤ user-configured cap (default 20)
-  final String summary150;     // ≤150 char screen line
+  final int mailCountTotal; // true count before truncation
+  final int mailCountShown; // ≤ user-configured cap (default 20)
+  final String summary150; // ≤150 char screen line
   final List<NamedAtom> namedAtoms;
   final List<GroupedAtom> groupedAtoms;
   final List<String> sourceMailIds;
@@ -240,10 +343,9 @@ class DayBucket {
             .cast<Map<String, dynamic>>()
             .map(GroupedAtom.fromJson)
             .toList(),
-        sourceMailIds: ((j['source_mail_ids'] as List?) ?? const [])
-            .cast<String>(),
-        topSenders: ((j['top_senders'] as List?) ?? const [])
-            .cast<String>(),
+        sourceMailIds:
+            ((j['source_mail_ids'] as List?) ?? const []).cast<String>(),
+        topSenders: ((j['top_senders'] as List?) ?? const []).cast<String>(),
       );
 
   bool get truncated => mailCountTotal > mailCountShown;
@@ -287,10 +389,10 @@ class BriefingCard {
         headline: j['headline'] as String,
         spokenLine: j['spoken_line'] as String,
         body: j['body'] as String,
-        citedEmailIds: ((j['cited_email_ids'] as List?) ?? const [])
-            .cast<String>(),
-        diveInPrompts: ((j['dive_in_prompts'] as List?) ?? const [])
-            .cast<String>(),
+        citedEmailIds:
+            ((j['cited_email_ids'] as List?) ?? const []).cast<String>(),
+        diveInPrompts:
+            ((j['dive_in_prompts'] as List?) ?? const []).cast<String>(),
         mood: moodFromId(j['mood'] as int? ?? 0),
         dayBuckets: ((j['day_buckets'] as List?) ?? const [])
             .cast<Map<String, dynamic>>()
@@ -312,13 +414,13 @@ class BriefingCard {
     return body;
   }
 
-  DayBucket? get newestBucket =>
-      dayBuckets.isEmpty ? null : dayBuckets.first;
+  DayBucket? get newestBucket => dayBuckets.isEmpty ? null : dayBuckets.first;
 }
 
 @immutable
 class BriefingSet {
   final int generatedAtUnix;
+
   /// Unix seconds of the previous briefing the user saw, when known.
   /// Drives the "since 09:42" / "since yesterday" header.
   final int? previousBriefingUnix;

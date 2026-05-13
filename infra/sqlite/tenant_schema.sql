@@ -271,6 +271,13 @@ CREATE TABLE IF NOT EXISTS mail_account (
     -- IMAP UIDVALIDITY (RFC 3501 §2.3.1.1). Used to detect server-side
     -- UID resets and trigger a full envelope re-sync.
     imap_uidvalidity    INTEGER,
+    -- Gmail history/watch state. When absent, the sync loop falls back to
+    -- bounded polling and updates the cursor after a successful run.
+    gmail_history_id    TEXT,
+    gmail_watch_expiration_unix INTEGER,
+    gmail_watch_topic   TEXT,
+    sync_state_json     TEXT NOT NULL DEFAULT '{}',
+    provider_capabilities_json TEXT NOT NULL DEFAULT '{}',
     created_at_unix     INTEGER NOT NULL,
     updated_at_unix     INTEGER NOT NULL,
     UNIQUE (provider, email)
@@ -335,11 +342,32 @@ CREATE TABLE IF NOT EXISTS autonomous_action_log (
     payload_json         TEXT NOT NULL DEFAULT '{}',
     executed_at_unix     INTEGER NOT NULL,
     undoable_until_unix  INTEGER NOT NULL,
-    undone_at_unix       INTEGER
+    undone_at_unix       INTEGER,
+    trigger_source       TEXT NOT NULL DEFAULT 'unknown',
+    citations_json       TEXT NOT NULL DEFAULT '[]',
+    risk                 TEXT NOT NULL DEFAULT 'low',
+    confidence           REAL NOT NULL DEFAULT 1.0,
+    model_version        TEXT,
+    provider_request_id  TEXT,
+    provider_result_json TEXT NOT NULL DEFAULT '{}',
+    undo_available       INTEGER NOT NULL DEFAULT 0,
+    feedback_state       TEXT NOT NULL DEFAULT 'unreviewed',
+    feedback_note        TEXT
 );
 
 CREATE INDEX IF NOT EXISTS autonomous_action_log_recent
     ON autonomous_action_log (executed_at_unix DESC);
+
+ALTER TABLE autonomous_action_log ADD COLUMN trigger_source TEXT NOT NULL DEFAULT 'unknown';
+ALTER TABLE autonomous_action_log ADD COLUMN citations_json TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE autonomous_action_log ADD COLUMN risk TEXT NOT NULL DEFAULT 'low';
+ALTER TABLE autonomous_action_log ADD COLUMN confidence REAL NOT NULL DEFAULT 1.0;
+ALTER TABLE autonomous_action_log ADD COLUMN model_version TEXT;
+ALTER TABLE autonomous_action_log ADD COLUMN provider_request_id TEXT;
+ALTER TABLE autonomous_action_log ADD COLUMN provider_result_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE autonomous_action_log ADD COLUMN undo_available INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE autonomous_action_log ADD COLUMN feedback_state TEXT NOT NULL DEFAULT 'unreviewed';
+ALTER TABLE autonomous_action_log ADD COLUMN feedback_note TEXT;
 
 -- ── 13. Cached knowledge documents ───────────────────────────────────────
 -- relationships.md / memory.md / personality.md, generated server-side
@@ -360,12 +388,200 @@ CREATE INDEX IF NOT EXISTS cached_doc_latest
 
 -- ── 14. Meta ─────────────────────────────────────────────────────────────
 
+-- Durable understanding distilled from mail and user corrections.
+CREATE TABLE IF NOT EXISTS understanding_entity (
+    id                  TEXT PRIMARY KEY,
+    entity_type         TEXT NOT NULL CHECK (entity_type IN (
+                            'user_profile',
+                            'relationship_profile',
+                            'organization_profile',
+                            'project',
+                            'commitment',
+                            'preference',
+                            'tone_profile',
+                            'opportunity',
+                            'decision',
+                            'memory_fact'
+                        )),
+    subject_key         TEXT NOT NULL DEFAULT '',
+    title               TEXT NOT NULL DEFAULT '',
+    body                TEXT NOT NULL DEFAULT '',
+    attributes_json     TEXT NOT NULL DEFAULT '{}',
+    source_message_id   TEXT REFERENCES message_envelope(id) ON DELETE SET NULL,
+    source_thread_id    TEXT,
+    citations_json      TEXT NOT NULL DEFAULT '[]',
+    provenance_json     TEXT NOT NULL DEFAULT '{}',
+    confidence          REAL NOT NULL DEFAULT 0 CHECK (confidence >= 0 AND confidence <= 1),
+    status              TEXT NOT NULL DEFAULT 'active'
+                            CHECK (status IN ('active', 'corrected', 'deleted')),
+    correction_of_id    TEXT REFERENCES understanding_entity(id) ON DELETE SET NULL,
+    corrected_by        TEXT,
+    created_at_unix     INTEGER NOT NULL,
+    updated_at_unix     INTEGER NOT NULL,
+    last_seen_unix      INTEGER NOT NULL,
+    deleted_at_unix     INTEGER,
+    delete_reason       TEXT
+);
+
+CREATE INDEX IF NOT EXISTS understanding_entity_lookup
+    ON understanding_entity (entity_type, subject_key, status, updated_at_unix DESC);
+
+CREATE INDEX IF NOT EXISTS understanding_entity_thread
+    ON understanding_entity (source_thread_id, status)
+    WHERE source_thread_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS understanding_entity_message
+    ON understanding_entity (source_message_id, status)
+    WHERE source_message_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS understanding_entity_seen
+    ON understanding_entity (last_seen_unix DESC);
+
+CREATE TABLE IF NOT EXISTS understanding_correction (
+    id                  TEXT PRIMARY KEY,
+    entity_id           TEXT NOT NULL REFERENCES understanding_entity(id) ON DELETE CASCADE,
+    correction_type     TEXT NOT NULL CHECK (correction_type IN ('edit', 'confirm', 'delete')),
+    before_json         TEXT NOT NULL DEFAULT '{}',
+    after_json          TEXT NOT NULL DEFAULT '{}',
+    note                TEXT NOT NULL DEFAULT '',
+    created_at_unix     INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS understanding_correction_entity
+    ON understanding_correction (entity_id, created_at_unix DESC);
+
+CREATE TABLE IF NOT EXISTS mail_task (
+    id                  TEXT PRIMARY KEY,
+    account_id          TEXT NOT NULL,
+    message_id          TEXT NOT NULL,
+    thread_id           TEXT NOT NULL,
+    task_type           TEXT NOT NULL CHECK (task_type IN ('reminder', 'follow_up')),
+    title               TEXT NOT NULL,
+    note                TEXT NOT NULL DEFAULT '',
+    source_subject      TEXT NOT NULL DEFAULT '',
+    source_from         TEXT NOT NULL DEFAULT '',
+    due_at_unix         INTEGER NOT NULL,
+    status              TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'cancelled')),
+    created_at_unix     INTEGER NOT NULL,
+    updated_at_unix     INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS mail_task_open_due
+    ON mail_task (status, due_at_unix, created_at_unix)
+    WHERE status = 'open';
+
+CREATE INDEX IF NOT EXISTS mail_task_source
+    ON mail_task (message_id, thread_id);
+
+-- ── 15. Planner runs + durable action plans ───────────────────────────────
+
+CREATE TABLE IF NOT EXISTS planner_run (
+    id                  TEXT PRIMARY KEY,
+    run_type            TEXT NOT NULL,
+    provider            TEXT NOT NULL DEFAULT 'deterministic',
+    model_version       TEXT NOT NULL DEFAULT 'deterministic-v1',
+    input_summary       TEXT NOT NULL DEFAULT '',
+    input_hash          TEXT NOT NULL DEFAULT '',
+    output_json         TEXT NOT NULL DEFAULT '{}',
+    error               TEXT,
+    created_at_unix     INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS planner_run_recent
+    ON planner_run (created_at_unix DESC);
+
+CREATE TABLE IF NOT EXISTS action_plan (
+    id                  TEXT PRIMARY KEY,
+    planner_run_id      TEXT REFERENCES planner_run(id) ON DELETE SET NULL,
+    account_id          TEXT,
+    thread_id           TEXT,
+    message_id          TEXT,
+    type                TEXT NOT NULL,
+    risk                TEXT NOT NULL DEFAULT 'medium',
+    confidence          TEXT NOT NULL DEFAULT 'medium',
+    requires_approval   INTEGER NOT NULL DEFAULT 1,
+    recipients_json     TEXT NOT NULL DEFAULT '[]',
+    draft               TEXT,
+    provider_ops_json   TEXT NOT NULL DEFAULT '[]',
+    citations_json      TEXT NOT NULL DEFAULT '[]',
+    reasoning_summary   TEXT NOT NULL DEFAULT '',
+    undo_plan_json      TEXT,
+    expires_at_unix     INTEGER,
+    feedback_state      TEXT NOT NULL DEFAULT 'unreviewed'
+                            CHECK (feedback_state IN ('unreviewed', 'approved', 'edited', 'rejected')),
+    feedback_note       TEXT,
+    created_at_unix     INTEGER NOT NULL,
+    updated_at_unix     INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS action_plan_review
+    ON action_plan (feedback_state, updated_at_unix DESC);
+
+CREATE INDEX IF NOT EXISTS action_plan_thread
+    ON action_plan (account_id, thread_id, feedback_state);
+
+-- ── 16. SQLite semantic retrieval baseline ────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS semantic_document (
+    id                  TEXT PRIMARY KEY,
+    source_kind         TEXT NOT NULL,              -- message|thread|understanding|task
+    source_id           TEXT NOT NULL,
+    account_id          TEXT,
+    thread_id           TEXT,
+    title               TEXT NOT NULL DEFAULT '',
+    body                TEXT NOT NULL DEFAULT '',
+    citations_json      TEXT NOT NULL DEFAULT '[]',
+    updated_at_unix     INTEGER NOT NULL,
+    UNIQUE (source_kind, source_id)
+);
+
+CREATE INDEX IF NOT EXISTS semantic_document_thread
+    ON semantic_document (account_id, thread_id, updated_at_unix DESC);
+
+CREATE TABLE IF NOT EXISTS semantic_embedding (
+    document_id         TEXT PRIMARY KEY REFERENCES semantic_document(id) ON DELETE CASCADE,
+    provider            TEXT NOT NULL DEFAULT 'disabled',
+    model               TEXT NOT NULL DEFAULT 'none',
+    dim                 INTEGER NOT NULL DEFAULT 0,
+    vector_blob         BLOB NOT NULL,
+    normalized          INTEGER NOT NULL DEFAULT 1,
+    updated_at_unix     INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS semantic_embedding_model
+    ON semantic_embedding (provider, model, updated_at_unix DESC);
+
+-- ── 17. SQLite-backed mail memory map + proactive suggestions ─────────────
+
+CREATE TABLE IF NOT EXISTS mail_memory_map (
+    account_id          TEXT PRIMARY KEY,
+    account_label       TEXT NOT NULL DEFAULT '',
+    map_json            TEXT NOT NULL DEFAULT '{}',
+    rendered_preview    TEXT NOT NULL DEFAULT '',
+    inputs_hash         TEXT NOT NULL DEFAULT '',
+    refreshed_at_unix   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS proactive_suggestion (
+    id                  TEXT PRIMARY KEY,
+    account_id          TEXT NOT NULL,
+    status              TEXT NOT NULL DEFAULT 'pending'
+                            CHECK (status IN ('pending', 'drafting', 'dismissed', 'done')),
+    suggestion_json     TEXT NOT NULL DEFAULT '{}',
+    draft_scaffold      TEXT,
+    created_at_unix     INTEGER NOT NULL,
+    updated_at_unix     INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS proactive_suggestion_pending
+    ON proactive_suggestion (account_id, status, updated_at_unix DESC);
+
 CREATE TABLE IF NOT EXISTS schema_meta (
     key    TEXT PRIMARY KEY,
     value  TEXT NOT NULL
 );
 
-INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', '2');
+INSERT OR REPLACE INTO schema_meta (key, value) VALUES ('version', '5');
 
 -- ── 15. Idempotent migrations ────────────────────────────────────────────
 -- Each ALTER below is wrapped so re-running on a v1 DB upgrades it in
@@ -388,3 +604,8 @@ ALTER TABLE message_envelope ADD COLUMN auth_spf          INTEGER NOT NULL DEFAU
 ALTER TABLE message_envelope ADD COLUMN auth_dmarc        INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE message_envelope ADD COLUMN auto_submitted    INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE mail_account     ADD COLUMN imap_uidvalidity  INTEGER;
+ALTER TABLE mail_account     ADD COLUMN gmail_history_id  TEXT;
+ALTER TABLE mail_account     ADD COLUMN gmail_watch_expiration_unix INTEGER;
+ALTER TABLE mail_account     ADD COLUMN gmail_watch_topic TEXT;
+ALTER TABLE mail_account     ADD COLUMN sync_state_json TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE mail_account     ADD COLUMN provider_capabilities_json TEXT NOT NULL DEFAULT '{}';

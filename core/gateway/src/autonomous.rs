@@ -23,7 +23,7 @@
 
 use axum::{extract::State, http::StatusCode, Json};
 use serde::{Deserialize, Serialize};
-use sqlx::SqlitePool;
+use sqlx::{Row, SqlitePool};
 use uuid::Uuid;
 
 use crate::app::AppState;
@@ -159,10 +159,13 @@ pub async fn record_executed(
     let mut tx = pool.begin().await?;
     let undoable_until = now_unix.saturating_add(undo_window_secs);
     for a in actions {
+        let (risk, confidence) = action_risk_and_confidence(a.kind);
         sqlx::query(
             r"INSERT INTO autonomous_action_log
-                (id, kind, mail_id, payload_json, executed_at_unix, undoable_until_unix)
-              VALUES (?, ?, ?, ?, ?, ?)",
+                (id, kind, mail_id, payload_json, executed_at_unix, undoable_until_unix,
+                 trigger_source, citations_json, risk, confidence, provider_result_json,
+                 undo_available, feedback_state)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&a.id)
         .bind(kind_str(a.kind))
@@ -170,6 +173,16 @@ pub async fn record_executed(
         .bind(&a.payload_json)
         .bind(now_unix)
         .bind(undoable_until)
+        .bind("autonomous_policy")
+        .bind(citations_from_action(a).to_string())
+        .bind(risk)
+        .bind(confidence)
+        .bind(serde_json::json!({ "recorded": true }).to_string())
+        // The ledger can record a theoretical undo window, but the UI
+        // must not offer a successful undo until a real provider reversal
+        // is wired for this action kind.
+        .bind(0_i64)
+        .bind("unreviewed")
         .execute(&mut *tx)
         .await?;
     }
@@ -182,6 +195,21 @@ fn kind_str(k: AutonomousKind) -> &'static str {
         AutonomousKind::LabelIntent => "label_intent",
         AutonomousKind::ArchiveColdBulk => "archive_cold_bulk",
         AutonomousKind::AutoUnsubscribeDismissed => "auto_unsubscribe_dismissed",
+    }
+}
+
+fn action_risk_and_confidence(k: AutonomousKind) -> (&'static str, f64) {
+    match k {
+        AutonomousKind::LabelIntent => ("low", 0.78),
+        AutonomousKind::ArchiveColdBulk => ("medium", 0.72),
+        AutonomousKind::AutoUnsubscribeDismissed => ("medium", 0.68),
+    }
+}
+
+fn citations_from_action(a: &AutonomousAction) -> serde_json::Value {
+    match a.mail_id.as_deref() {
+        Some(mail_id) => serde_json::json!([{ "message_id": mail_id }]),
+        None => serde_json::json!([]),
     }
 }
 
@@ -209,6 +237,16 @@ pub struct LoggedAction {
     pub executed_at_unix: i64,
     pub undoable_until_unix: i64,
     pub undone_at_unix: Option<i64>,
+    pub trigger_source: String,
+    pub citations_json: String,
+    pub risk: String,
+    pub confidence: f64,
+    pub model_version: Option<String>,
+    pub provider_request_id: Option<String>,
+    pub provider_result_json: String,
+    pub undo_available: bool,
+    pub feedback_state: String,
+    pub feedback_note: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -248,17 +286,12 @@ pub async fn handle_log(
         .map_err(|_| LogError::UnknownUser)?
         .pool;
     let limit = req.limit.clamp(1, 500) as i64;
-    let rows: Vec<(
-        String,
-        String,
-        Option<String>,
-        String,
-        i64,
-        i64,
-        Option<i64>,
-    )> = sqlx::query_as(
+    let rows = sqlx::query(
         r"SELECT id, kind, mail_id, payload_json, executed_at_unix,
-                     undoable_until_unix, undone_at_unix
+                     undoable_until_unix, undone_at_unix,
+                     trigger_source, citations_json, risk, confidence,
+                     model_version, provider_request_id, provider_result_json,
+                     undo_available, feedback_state, feedback_note
               FROM autonomous_action_log
               ORDER BY executed_at_unix DESC
               LIMIT ?",
@@ -267,23 +300,133 @@ pub async fn handle_log(
     .fetch_all(&pool)
     .await
     .map_err(|e| LogError::Db(e.to_string()))?;
-    let actions = rows
-        .into_iter()
-        .map(
-            |(id, kind, mail_id, payload_json, executed_at, undoable_until, undone_at)| {
-                LoggedAction {
-                    id,
-                    kind,
-                    mail_id,
-                    payload_json,
-                    executed_at_unix: executed_at,
-                    undoable_until_unix: undoable_until,
-                    undone_at_unix: undone_at,
-                }
-            },
-        )
-        .collect();
+    let mut actions = Vec::with_capacity(rows.len());
+    for row in rows {
+        actions.push(LoggedAction {
+            id: row.try_get("id").map_err(|e| LogError::Db(e.to_string()))?,
+            kind: row
+                .try_get("kind")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            mail_id: row
+                .try_get("mail_id")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            payload_json: row
+                .try_get("payload_json")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            executed_at_unix: row
+                .try_get("executed_at_unix")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            undoable_until_unix: row
+                .try_get("undoable_until_unix")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            undone_at_unix: row
+                .try_get("undone_at_unix")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            trigger_source: row
+                .try_get("trigger_source")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            citations_json: row
+                .try_get("citations_json")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            risk: row
+                .try_get("risk")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            confidence: row
+                .try_get("confidence")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            model_version: row
+                .try_get("model_version")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            provider_request_id: row
+                .try_get("provider_request_id")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            provider_result_json: row
+                .try_get("provider_result_json")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            undo_available: row
+                .try_get::<i64, _>("undo_available")
+                .map_err(|e| LogError::Db(e.to_string()))?
+                != 0,
+            feedback_state: row
+                .try_get("feedback_state")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+            feedback_note: row
+                .try_get("feedback_note")
+                .map_err(|e| LogError::Db(e.to_string()))?,
+        });
+    }
     Ok(Json(LogResponse { actions }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FeedbackRequest {
+    pub user_id: String,
+    pub action_id: String,
+    pub feedback_state: String,
+    #[serde(default)]
+    pub feedback_note: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FeedbackResponse {
+    pub ok: bool,
+}
+
+pub async fn handle_feedback(
+    State(state): State<AppState>,
+    Json(req): Json<FeedbackRequest>,
+) -> Result<Json<FeedbackResponse>, LogError> {
+    let state_label = normalize_feedback_state(&req.feedback_state)
+        .ok_or_else(|| LogError::Db("invalid feedback_state".to_owned()))?;
+    let store = state.mail_sync.store.clone().ok_or(LogError::NoStore)?;
+    let pool = store
+        .tenant(&req.user_id)
+        .await
+        .map_err(|_| LogError::UnknownUser)?
+        .pool;
+    let note = req
+        .feedback_note
+        .as_deref()
+        .and_then(sanitize_feedback_note);
+    let result = sqlx::query(
+        "UPDATE autonomous_action_log SET feedback_state = ?, feedback_note = ? WHERE id = ?",
+    )
+    .bind(state_label)
+    .bind(note)
+    .bind(&req.action_id)
+    .execute(&pool)
+    .await
+    .map_err(|e| LogError::Db(e.to_string()))?;
+    Ok(Json(FeedbackResponse {
+        ok: result.rows_affected() > 0,
+    }))
+}
+
+fn normalize_feedback_state(s: &str) -> Option<&'static str> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "helpful" => Some("helpful"),
+        "wrong" => Some("wrong"),
+        "noisy" => Some("noisy"),
+        "rejected" => Some("rejected"),
+        "unreviewed" => Some("unreviewed"),
+        _ => None,
+    }
+}
+
+fn sanitize_feedback_note(note: &str) -> Option<String> {
+    let trimmed = note.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut out = String::with_capacity(trimmed.len().min(240));
+    for ch in trimmed.chars().take(240) {
+        if ch.is_control() {
+            out.push(' ');
+        } else {
+            out.push(ch);
+        }
+    }
+    Some(out)
 }
 
 #[derive(Debug, Deserialize)]
@@ -309,20 +452,27 @@ pub async fn handle_undo(
         .await
         .map_err(|_| LogError::UnknownUser)?
         .pool;
-    let row: Option<(i64, Option<i64>)> = sqlx::query_as(
-        "SELECT undoable_until_unix, undone_at_unix FROM autonomous_action_log WHERE id = ?",
+    let row: Option<(i64, Option<i64>, i64)> = sqlx::query_as(
+        "SELECT undoable_until_unix, undone_at_unix, undo_available FROM autonomous_action_log WHERE id = ?",
     )
     .bind(&req.action_id)
     .fetch_optional(&pool)
     .await
     .map_err(|e| LogError::Db(e.to_string()))?;
-    let Some((undoable_until, undone_at)) = row else {
+    let Some((undoable_until, undone_at, undo_available)) = row else {
         return Ok(Json(UndoResponse {
             ok: false,
             already_undone: false,
             expired: true,
         }));
     };
+    if undo_available == 0 {
+        return Ok(Json(UndoResponse {
+            ok: false,
+            already_undone: false,
+            expired: true,
+        }));
+    }
     if undone_at.is_some() {
         return Ok(Json(UndoResponse {
             ok: true,

@@ -193,7 +193,10 @@ impl SoulProfile {
 
     /// Number of key relationships (closeness ≥ 0.5).
     pub fn key_relationship_count(&self) -> usize {
-        self.relationships.iter().filter(|r| r.closeness >= 0.5).count()
+        self.relationships
+            .iter()
+            .filter(|r| r.closeness >= 0.5)
+            .count()
     }
 }
 
@@ -259,7 +262,10 @@ mod tests {
 
     #[test]
     fn direction_labels_are_readable() {
-        assert_eq!(ContactDirection::MostlyOutbound.label(), "you usually initiate");
+        assert_eq!(
+            ContactDirection::MostlyOutbound.label(),
+            "you usually initiate"
+        );
         assert_eq!(ContactDirection::Mutual.label(), "mutual");
     }
 }

@@ -143,7 +143,13 @@ impl ResurfacingState {
         g.recent.retain(|_, at| *at > cutoff_unix);
     }
 
-    fn is_suppressed(&self, user: UserId, memory: MemoryId, now_unix: i64, window_secs: i64) -> bool {
+    fn is_suppressed(
+        &self,
+        user: UserId,
+        memory: MemoryId,
+        now_unix: i64,
+        window_secs: i64,
+    ) -> bool {
         match self.inner.read().recent.get(&(user, memory)) {
             Some(at) => now_unix - at < window_secs,
             None => false,
@@ -285,8 +291,15 @@ mod tests {
         let user = UserId::new();
         let state = ResurfacingState::new();
         let cand = candidate(3.0, 0.9, 0.1);
-        let out = pick(user, ResurfaceMood::Open, &[cand], &state, ResurfacingCaps::default(), 0)
-            .unwrap();
+        let out = pick(
+            user,
+            ResurfaceMood::Open,
+            &[cand],
+            &state,
+            ResurfacingCaps::default(),
+            0,
+        )
+        .unwrap();
         assert!(out.is_none());
     }
 
@@ -295,8 +308,15 @@ mod tests {
         let user = UserId::new();
         let state = ResurfacingState::new();
         let cand = candidate(200.0, 0.8, 0.1);
-        let out = pick(user, ResurfaceMood::Heavy, &[cand], &state, ResurfacingCaps::default(), 0)
-            .unwrap();
+        let out = pick(
+            user,
+            ResurfaceMood::Heavy,
+            &[cand],
+            &state,
+            ResurfacingCaps::default(),
+            0,
+        )
+        .unwrap();
         assert!(out.is_none());
     }
 
@@ -307,9 +327,16 @@ mod tests {
         let weak = candidate(200.0, 0.3, 0.5);
         let strong = candidate(180.0, 0.9, 0.1);
         let picks = vec![weak.clone(), strong.clone()];
-        let out = pick(user, ResurfaceMood::Open, &picks, &state, ResurfacingCaps::default(), 0)
-            .unwrap()
-            .unwrap();
+        let out = pick(
+            user,
+            ResurfaceMood::Open,
+            &picks,
+            &state,
+            ResurfacingCaps::default(),
+            0,
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(out.memory_id, strong.snippet.memory_id);
     }
 
@@ -322,11 +349,25 @@ mod tests {
             candidate(200.0, 0.9, 0.1),
             candidate(300.0, 0.9, 0.1),
         ];
-        let first = pick(user, ResurfaceMood::Open, &cands, &state, ResurfacingCaps::default(), 0)
-            .unwrap();
+        let first = pick(
+            user,
+            ResurfaceMood::Open,
+            &cands,
+            &state,
+            ResurfacingCaps::default(),
+            0,
+        )
+        .unwrap();
         assert!(first.is_some());
-        let second = pick(user, ResurfaceMood::Open, &cands, &state, ResurfacingCaps::default(), 0)
-            .unwrap();
+        let second = pick(
+            user,
+            ResurfaceMood::Open,
+            &cands,
+            &state,
+            ResurfacingCaps::default(),
+            0,
+        )
+        .unwrap();
         assert!(second.is_none(), "day cap should prevent a second pick");
     }
 
@@ -336,12 +377,26 @@ mod tests {
         let state = ResurfacingState::new();
         let cand = candidate(180.0, 0.9, 0.1);
         let picks = vec![cand.clone()];
-        let _ = pick(user, ResurfaceMood::Open, &picks, &state, ResurfacingCaps::default(), 0)
-            .unwrap();
+        let _ = pick(
+            user,
+            ResurfaceMood::Open,
+            &picks,
+            &state,
+            ResurfacingCaps::default(),
+            0,
+        )
+        .unwrap();
         // Advance a day so per-day cap doesn't confound this test.
         let later = 2 * 86_400;
-        let again = pick(user, ResurfaceMood::Open, &picks, &state, ResurfacingCaps::default(), later)
-            .unwrap();
+        let again = pick(
+            user,
+            ResurfaceMood::Open,
+            &picks,
+            &state,
+            ResurfacingCaps::default(),
+            later,
+        )
+        .unwrap();
         assert!(again.is_none());
     }
 
@@ -391,8 +446,15 @@ mod tests {
         let user = UserId::new();
         let state = ResurfacingState::new();
         let cand = candidate(180.0, 0.05, 0.1); // below default min_valence
-        let out = pick(user, ResurfaceMood::Open, &[cand], &state, ResurfacingCaps::default(), 0)
-            .unwrap();
+        let out = pick(
+            user,
+            ResurfaceMood::Open,
+            &[cand],
+            &state,
+            ResurfacingCaps::default(),
+            0,
+        )
+        .unwrap();
         assert!(out.is_none());
     }
 }

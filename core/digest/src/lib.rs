@@ -29,7 +29,7 @@
 pub mod card;
 pub mod compose;
 
-pub use card::{Card, CardKind, CardIntent, Digest};
+pub use card::{Card, CardIntent, CardKind, Digest};
 pub use compose::{compose, DigestInputs};
 
 /// Maximum cards we'll ever ship in a single digest. Seven means the

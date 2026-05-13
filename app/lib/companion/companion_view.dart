@@ -23,7 +23,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -690,8 +689,8 @@ class _ProcessingSpinner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(18),
+    return const Padding(
+      padding: EdgeInsets.all(18),
       child: CircularProgressIndicator(
         strokeWidth: 2,
         color: MezaColors.inkMuted,

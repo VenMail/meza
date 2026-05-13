@@ -38,11 +38,17 @@ impl OpportunitySource for LeverSource {
         let mut out = Vec::new();
         for slug in &self.slugs {
             let url = format!("https://api.lever.co/v0/postings/{slug}?mode=json");
-            let Ok(resp) = http.get(&url).send().await else { continue };
-            let Ok(raw) = resp.json::<Value>().await else { continue };
+            let Ok(resp) = http.get(&url).send().await else {
+                continue;
+            };
+            let Ok(raw) = resp.json::<Value>().await else {
+                continue;
+            };
             let Some(list) = raw.as_array() else { continue };
             for p in list {
-                let Some(id) = p.get("id").and_then(Value::as_str) else { continue };
+                let Some(id) = p.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
                 let title = p
                     .get("text")
                     .and_then(Value::as_str)
@@ -84,7 +90,10 @@ impl OpportunitySource for LeverSource {
                     apply_url,
                     tags: Vec::new(),
                     closes_at_unix: None,
-                    posted_at_unix: p.get("createdAt").and_then(Value::as_i64).map(|ms| ms / 1000),
+                    posted_at_unix: p
+                        .get("createdAt")
+                        .and_then(Value::as_i64)
+                        .map(|ms| ms / 1000),
                     raw_json: p.to_string(),
                 });
             }

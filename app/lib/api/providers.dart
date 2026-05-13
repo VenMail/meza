@@ -1,7 +1,9 @@
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../mail/gateway_mail_api.dart';
 import '../mail/mail_store.dart';
+import '../mail/sync_engine.dart';
 import 'dto.dart';
 import 'gateway_client.dart';
 
@@ -38,7 +40,8 @@ final currentUserIdProvider = Provider<String>((ref) {
 /// Polls the scheduler for a nudge on demand. Returns `null` when the
 /// scheduler says silence (the common case) — callers MUST treat that
 /// as "do nothing," not as an error.
-final nextNudgeProvider = FutureProvider.autoDispose<NudgeCandidate?>((ref) async {
+final nextNudgeProvider =
+    FutureProvider.autoDispose<NudgeCandidate?>((ref) async {
   final client = ref.watch(gatewayClientProvider);
   final userId = ref.watch(currentUserIdProvider);
   return client.nudgeNext(userId: userId);
@@ -46,7 +49,8 @@ final nextNudgeProvider = FutureProvider.autoDispose<NudgeCandidate?>((ref) asyn
 
 /// Current user's pending outreach drafts. Updated via `ref.refresh()`
 /// after any draft/approve/dispatch/discard action.
-final pendingDraftsProvider = FutureProvider.autoDispose<List<Draft>>((ref) async {
+final pendingDraftsProvider =
+    FutureProvider.autoDispose<List<Draft>>((ref) async {
   final client = ref.watch(gatewayClientProvider);
   final userId = ref.watch(currentUserIdProvider);
   return client.outreachPending(userId: userId);
@@ -59,6 +63,15 @@ final mailStoreProvider = FutureProvider<MailStore>((ref) async {
   return MailStore.open();
 });
 
+/// Provider-backed bridge that drains local outbound mail actions through
+/// the gateway and hydrates the encrypted/offline mail cache from deltas.
+final mailSyncEngineProvider = FutureProvider<SyncEngine>((ref) async {
+  final store = await ref.watch(mailStoreProvider.future);
+  final client = ref.watch(gatewayClientProvider);
+  final userId = ref.watch(currentUserIdProvider);
+  return SyncEngine(store, GatewayMailApi(client, userId));
+});
+
 /// Network connectivity state. Uses connectivity_plus to detect
 /// WiFi, mobile data, or offline state.
 final connectivityProvider = StreamProvider<List<ConnectivityResult>>((ref) {
@@ -69,6 +82,8 @@ final connectivityProvider = StreamProvider<List<ConnectivityResult>>((ref) {
 /// Checks if any result in the list is not ConnectivityResult.none.
 final isOnlineProvider = Provider<bool>((ref) {
   final results = ref.watch(connectivityProvider).valueOrNull;
-  if (results == null || results.isEmpty) return true; // Assume online when unknown
+  if (results == null || results.isEmpty) {
+    return true; // Assume online when unknown
+  }
   return results.any((r) => r != ConnectivityResult.none);
 });

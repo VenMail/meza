@@ -116,9 +116,8 @@ fn parse_suggestions(
                 "draft_reconnect" => SuggestionKind::DraftReconnect {
                     contact_id: item["contact_id"].as_str().unwrap_or("").into(),
                     contact_label: item["contact_label"].as_str().unwrap_or("").into(),
-                    days_since_last_contact: item["days_since_last_contact"]
-                        .as_u64()
-                        .unwrap_or(0) as u32,
+                    days_since_last_contact: item["days_since_last_contact"].as_u64().unwrap_or(0)
+                        as u32,
                     suggested_topic: item["suggested_topic"].as_str().unwrap_or("").into(),
                 },
                 "draft_outreach" => SuggestionKind::DraftOutreach {
@@ -172,9 +171,7 @@ fn fallback_suggestions(
             },
             rationale: format!(
                 "{} is waiting to hear from you.",
-                t.counterparty_label
-                    .as_deref()
-                    .unwrap_or(&t.from_domain)
+                t.counterparty_label.as_deref().unwrap_or(&t.from_domain)
             ),
             confidence: 0.9,
             status: SuggestionStatus::Pending,
@@ -199,9 +196,7 @@ fn fallback_suggestions(
             },
             rationale: format!(
                 "It might be a good time to check back in with {}.",
-                f.counterparty_label
-                    .as_deref()
-                    .unwrap_or(&f.from_domain)
+                f.counterparty_label.as_deref().unwrap_or(&f.from_domain)
             ),
             confidence: 0.75,
             status: SuggestionStatus::Pending,
@@ -219,10 +214,7 @@ fn fallback_suggestions(
                 contact_id: c.contact_id.clone(),
                 contact_label: c.label.clone(),
                 days_since_last_contact: c.days_since_last_contact,
-                suggested_topic: c
-                    .last_topic
-                    .clone()
-                    .unwrap_or_else(|| "catching up".into()),
+                suggested_topic: c.last_topic.clone().unwrap_or_else(|| "catching up".into()),
             },
             rationale: format!("It's been a while since you've connected with {}.", c.label),
             confidence: 0.6,
@@ -265,6 +257,7 @@ mod tests {
             user_id,
             account_id,
             account_label: "work".into(),
+            soul: None,
             pending_replies: vec![PendingThread {
                 thread_id: "t1".into(),
                 subject_summary: "Q2 proposal".into(),
@@ -294,7 +287,10 @@ mod tests {
         let map = map_with_pending(uid, aid);
         let suggestions = tick(uid, aid, &map, &EchoLlm, 0).await;
         assert_eq!(suggestions.len(), 1);
-        assert!(matches!(suggestions[0].kind, SuggestionKind::DraftReply { .. }));
+        assert!(matches!(
+            suggestions[0].kind,
+            SuggestionKind::DraftReply { .. }
+        ));
         assert!((suggestions[0].confidence - 0.92).abs() < 0.01);
     }
 
@@ -304,7 +300,13 @@ mod tests {
         let aid = AccountId::new();
         let map = map_with_pending(uid, aid);
         let suggestions = tick(uid, aid, &map, &FailingLlm, 0).await;
-        assert!(!suggestions.is_empty(), "fallback should still produce a suggestion");
-        assert!(matches!(suggestions[0].kind, SuggestionKind::DraftReply { .. }));
+        assert!(
+            !suggestions.is_empty(),
+            "fallback should still produce a suggestion"
+        );
+        assert!(matches!(
+            suggestions[0].kind,
+            SuggestionKind::DraftReply { .. }
+        ));
     }
 }

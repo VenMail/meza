@@ -7,7 +7,7 @@ Widget _host(Widget child) => MaterialApp(home: child);
 void main() {
   testWidgets('save is disabled until at least two trustees are added',
       (tester) async {
-    await tester.pumpWidget(_host(RecoverySetupScreen()));
+    await tester.pumpWidget(_host(const RecoverySetupScreen()));
     // The save button lives at the bottom of a ListView. Under the
     // default test viewport (800×600) it may not be built yet — scroll
     // it into view first so the widget is in the tree.
@@ -31,7 +31,7 @@ void main() {
   });
 
   testWidgets('never labels trustees with roles or ranks', (tester) async {
-    await tester.pumpWidget(_host(RecoverySetupScreen()));
+    await tester.pumpWidget(_host(const RecoverySetupScreen()));
     // Copy never uses "best friend", "primary", "backup", etc.
     expect(find.textContaining('best friend'), findsNothing);
     expect(find.textContaining('primary'), findsNothing);
@@ -39,7 +39,7 @@ void main() {
   });
 
   testWidgets('sensitive topics are off by default', (tester) async {
-    await tester.pumpWidget(_host(RecoverySetupScreen()));
+    await tester.pumpWidget(_host(const RecoverySetupScreen()));
     final toggle = tester.widget<SwitchListTile>(find.byType(SwitchListTile));
     expect(toggle.value, false);
   });
@@ -53,7 +53,7 @@ void main() {
             onPressed: () async {
               captured = await Navigator.of(ctx)
                   .push<RecoverySetupResult?>(MaterialPageRoute(
-                builder: (_) => RecoverySetupScreen(),
+                builder: (_) => const RecoverySetupScreen(),
               ));
             },
             child: const Text('open'),

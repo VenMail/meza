@@ -9,8 +9,8 @@
 /// ```
 library mezaam_design;
 
-export 'palette.dart';
-export 'typography.dart';
-export 'motion.dart';
 export 'haptics.dart';
+export 'motion.dart';
+export 'palette.dart';
 export 'theme.dart';
+export 'typography.dart';

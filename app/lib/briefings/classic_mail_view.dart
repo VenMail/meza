@@ -11,7 +11,6 @@
 // deliberately read-first to avoid duplicating send logic.
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/providers.dart';
@@ -246,7 +245,8 @@ class _SummariseButton extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 1.5),
               )
             else
-              Icon(Icons.auto_awesome, size: 14, color: MezaColors.accentEmber),
+              const Icon(Icons.auto_awesome,
+                  size: 14, color: MezaColors.accentEmber),
             const SizedBox(width: 6),
             Text(
               'Summarise unread',
@@ -326,7 +326,8 @@ class _MailListState extends ConsumerState<_MailList> {
     final accounts = await widget.store.listAccounts();
     if (accounts.isEmpty) return const [];
     final fromMs = widget.range.start.millisecondsSinceEpoch;
-    final toMs = widget.range.end.add(const Duration(days: 1)).millisecondsSinceEpoch;
+    final toMs =
+        widget.range.end.add(const Duration(days: 1)).millisecondsSinceEpoch;
     // Page through each account in chunks of 500 so a wide date window
     // can still surface every message — the classic view used to cap
     // at 200 + in-memory filter, which silently dropped the tail.
@@ -409,7 +410,7 @@ class _MailRow extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Icon(Icons.archive_outlined, color: MezaColors.accentEmber),
+            const Icon(Icons.archive_outlined, color: MezaColors.accentEmber),
           ],
         ),
       ),
@@ -431,7 +432,8 @@ class _MailRow extends ConsumerWidget {
             );
             messenger.showSnackBar(
               SnackBar(
-                content: Text(msg.unread ? 'Marked as read' : 'Marked as unread'),
+                content: Text(
+                    msg.unread ? 'Mark read queued' : 'Mark unread queued'),
                 duration: const Duration(seconds: 2),
               ),
             );
@@ -443,7 +445,7 @@ class _MailRow extends ConsumerWidget {
             );
             messenger.showSnackBar(
               SnackBar(
-                content: const Text('Archived'),
+                content: const Text('Archive queued'),
                 duration: const Duration(seconds: 2),
                 action: SnackBarAction(
                   label: 'Undo',
@@ -498,7 +500,8 @@ class _MailRow extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: MezaTypography.bodyLarge.copyWith(
                       color: MezaColors.inkPrimary,
-                      fontWeight: msg.unread ? FontWeight.w600 : FontWeight.w500,
+                      fontWeight:
+                          msg.unread ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
                   if (msg.bodyPreview.isNotEmpty) ...[

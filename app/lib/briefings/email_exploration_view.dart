@@ -82,9 +82,19 @@ class EmailExplorationView extends ConsumerWidget {
   briefing.RecommendedAction? _actionFor(MessageEnvelope envelope) {
     final recommended = card.recommendedAction;
     if (recommended == null) return null;
+    if (!_supportedRecommendation(recommended.kind)) return null;
     final cited = card.citedEmailIds;
     if (cited.isEmpty || cited.first == envelope.id) return recommended;
     return null;
+  }
+
+  bool _supportedRecommendation(briefing.RecommendedActionKind kind) {
+    return switch (kind) {
+      briefing.RecommendedActionKind.snooze ||
+      briefing.RecommendedActionKind.forwardTo =>
+        false,
+      _ => true,
+    };
   }
 }
 
@@ -183,14 +193,17 @@ class _EmailExplorationItem extends ConsumerWidget {
     final store = ref.read(mailStoreProvider).asData?.value;
     if (store == null) return;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final payload = jsonEncode(<String, Object?>{
-      'message_id': envelope.id,
-      'thread_id': envelope.threadId,
-      'subject': envelope.subject,
-      'to': envelope.fromAddress,
-      'body': body,
-      'open_composer': openComposer,
-    });
+    final op = _opFor(action.kind);
+    final payloadMap = <String, Object?>{
+      ...?_providerPayloadFor(action, op),
+    };
+    payloadMap.putIfAbsent('message_id', () => envelope.id);
+    payloadMap.putIfAbsent('thread_id', () => envelope.threadId);
+    payloadMap.putIfAbsent('subject', () => envelope.subject);
+    payloadMap.putIfAbsent('to', () => envelope.fromAddress);
+    payloadMap['body'] = body;
+    payloadMap['open_composer'] = openComposer;
+    final payload = jsonEncode(payloadMap);
 
     switch (action.kind) {
       case briefing.RecommendedActionKind.archive:
@@ -207,12 +220,13 @@ class _EmailExplorationItem extends ConsumerWidget {
       case briefing.RecommendedActionKind.forwardTo:
         await store.enqueueOutbound(
           accountId: envelope.accountId,
-          op: _opFor(action.kind),
+          op: op,
           payloadJson: payload,
-          idempotencyKey: '${_opFor(action.kind)}_${envelope.id}_$now',
+          idempotencyKey: '${op}_${envelope.id}_$now',
           nowMs: now,
         );
     }
+    await _ackActed(ref);
 
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -234,6 +248,19 @@ class _EmailExplorationItem extends ConsumerWidget {
     );
   }
 
+  Future<void> _ackActed(WidgetRef ref) async {
+    try {
+      final client = ref.read(gatewayClientProvider);
+      final userId = ref.read(currentUserIdProvider);
+      await client.ackBriefedItems(
+        userId: userId,
+        emailIds: [envelope.id],
+      );
+    } catch (_) {
+      // Local action already landed; ack only improves future briefing dedup.
+    }
+  }
+
   String _opFor(briefing.RecommendedActionKind kind) {
     return switch (kind) {
       briefing.RecommendedActionKind.reply => 'send_reply',
@@ -247,6 +274,20 @@ class _EmailExplorationItem extends ConsumerWidget {
       briefing.RecommendedActionKind.archive => 'archive',
       briefing.RecommendedActionKind.markDone => 'mark_read',
     };
+  }
+
+  Map<String, dynamic>? _providerPayloadFor(
+    briefing.RecommendedAction action,
+    String op,
+  ) {
+    final providerOps = action.actionPlan?.providerOps;
+    if (providerOps == null || providerOps.isEmpty) return null;
+    for (final providerOp in providerOps) {
+      if (providerOp.provider == 'mail' && providerOp.op == op) {
+        return providerOp.payload;
+      }
+    }
+    return null;
   }
 }
 

@@ -179,8 +179,8 @@ impl S3BlobStore {
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
 
-        let creds = Credentials::new(Some(&access_key), Some(&secret_key), None, None, None)
-            .ok()?;
+        let creds =
+            Credentials::new(Some(&access_key), Some(&secret_key), None, None, None).ok()?;
         let region = Region::Custom {
             region,
             endpoint: endpoint.clone(),

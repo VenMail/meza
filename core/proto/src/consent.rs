@@ -225,9 +225,7 @@ impl IngestBatch {
     #[must_use]
     pub fn progress(&self) -> f32 {
         match self.total_items {
-            Some(total) if total > 0 => {
-                (self.processed_items as f32 / total as f32).min(1.0)
-            }
+            Some(total) if total > 0 => (self.processed_items as f32 / total as f32).min(1.0),
             _ => 0.0,
         }
     }

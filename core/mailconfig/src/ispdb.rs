@@ -166,8 +166,11 @@ fn extract_server_block(xml: &str, kind: &str) -> Option<String> {
     } else {
         "incomingServer"
     };
-    let pattern =
-        format!(r#"<{tag}\s+type=["']{kind}["']\s*>([\s\S]*?)</{tag}>"#, tag = tag, kind = kind);
+    let pattern = format!(
+        r#"<{tag}\s+type=["']{kind}["']\s*>([\s\S]*?)</{tag}>"#,
+        tag = tag,
+        kind = kind
+    );
     let re = Regex::new(&pattern).ok()?;
     let caps = re.captures(xml)?;
     caps.get(1).map(|m| m.as_str().to_string())

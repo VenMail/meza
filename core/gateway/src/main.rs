@@ -152,6 +152,7 @@ async fn main() -> anyhow::Result<()> {
         },
         skills: SkillsState::new(SkillRegistry::new()),
         opportunities: OpportunitiesState::new(),
+        planner: mezaam_gateway::planner::PlannerState::new(),
         attachments: AttachmentsState::new(),
         mail_sync: MailSyncState::new(OauthGoogleState::new()),
         stt_relay: mezaam_gateway::stt_relay::SttRelayConfig::from_env(),
@@ -201,6 +202,13 @@ async fn main() -> anyhow::Result<()> {
             );
             state.briefings = state.briefings.with_store(s.clone());
             state.opportunities = state.opportunities.clone().with_store(s.clone());
+            state.planner = state
+                .planner
+                .clone()
+                .with_openai(mezaam_gateway::openai::OpenAiResponsesPlanner::from_env())
+                .with_deepseek(mezaam_gateway::openai::DeepSeekPlanner::from_env())
+                .with_store(s.clone())
+                .with_groq(state.briefings.llm.clone());
             state.attachments = state.attachments.clone().with_store(s.clone());
 
             // Blob store — MinIO / S3 if env configured, filesystem fallback.

@@ -45,9 +45,19 @@ impl Default for PersonId {
 /// allowlist is primarily enforced on-device; this is defense-in-depth.
 /// Additions require an ADR.
 pub const ALLOWED_EDGE_KINDS: &[&str] = &[
-    "partner", "spouse", "parent", "child", "sibling",
-    "friend", "close_friend", "coworker", "mentor", "mentee",
-    "neighbor", "relative", "acquaintance",
+    "partner",
+    "spouse",
+    "parent",
+    "child",
+    "sibling",
+    "friend",
+    "close_friend",
+    "coworker",
+    "mentor",
+    "mentee",
+    "neighbor",
+    "relative",
+    "acquaintance",
 ];
 
 /// A directed edge between two people.
@@ -79,12 +89,7 @@ pub trait PeopleGraph: Send + Sync {
     /// Neighbors up to N hops. Returns deduped person ids (excluding the
     /// source). `hops = 0` returns empty; `hops = 1` returns direct
     /// edges; higher does a breadth-first walk.
-    async fn neighbors(
-        &self,
-        user: UserId,
-        person: PersonId,
-        hops: u8,
-    ) -> Result<Vec<PersonId>>;
+    async fn neighbors(&self, user: UserId, person: PersonId, hops: u8) -> Result<Vec<PersonId>>;
 
     /// Hard-delete every node and edge for this user. Called by the
     /// forget pipeline when the user asks to forget everything.
@@ -121,9 +126,7 @@ impl PeopleGraph for InMemoryPeopleGraph {
             )));
         }
         if edge.from == edge.to {
-            return Err(crate::MemoryError::Backend(
-                "self-edge not allowed".into(),
-            ));
+            return Err(crate::MemoryError::Backend("self-edge not allowed".into()));
         }
         if let Some(s) = edge.strength {
             if !(0.0..=1.0).contains(&s) {
@@ -159,12 +162,7 @@ impl PeopleGraph for InMemoryPeopleGraph {
             .collect())
     }
 
-    async fn neighbors(
-        &self,
-        user: UserId,
-        person: PersonId,
-        hops: u8,
-    ) -> Result<Vec<PersonId>> {
+    async fn neighbors(&self, user: UserId, person: PersonId, hops: u8) -> Result<Vec<PersonId>> {
         if hops == 0 {
             return Ok(vec![]);
         }
@@ -330,12 +328,7 @@ mod tests {
         let two_hop: HashSet<_> = g.neighbors(user, a, 2).await.unwrap().into_iter().collect();
         assert_eq!(two_hop, HashSet::from([b, c]));
 
-        let three_hop: HashSet<_> = g
-            .neighbors(user, a, 3)
-            .await
-            .unwrap()
-            .into_iter()
-            .collect();
+        let three_hop: HashSet<_> = g.neighbors(user, a, 3).await.unwrap().into_iter().collect();
         assert_eq!(three_hop, HashSet::from([b, c, d]));
     }
 

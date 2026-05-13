@@ -39,6 +39,7 @@ abstract class MailApi {
   /// [ApplyResult.permanentFailure] on 4xx (don't retry), or
   /// [ApplyResult.transientFailure] on 5xx / network errors (retry later).
   Future<ApplyResult> applyOutbound({
+    required String accountId,
     required String op,
     required String payloadJson,
     required String idempotencyKey,
@@ -97,6 +98,12 @@ class SyncEngine {
   Future<SyncReport> sync(String accountId) async {
     final pull = await _pull(accountId);
     final push = await _pushPending();
+    if (pull.transientFailures == 0 && push.transientFailures == 0) {
+      await _store.markAccountSynced(
+        accountId: accountId,
+        nowMs: DateTime.now().millisecondsSinceEpoch,
+      );
+    }
     return SyncReport(
       pulledEnvelopes: pull.pulledEnvelopes,
       pushedOps: push.pushedOps,
@@ -148,6 +155,7 @@ class SyncEngine {
       final ApplyResult result;
       try {
         result = await _api.applyOutbound(
+          accountId: op.accountId,
           op: op.op,
           payloadJson: op.payloadJson,
           idempotencyKey: op.idempotencyKey,
@@ -164,7 +172,11 @@ class SyncEngine {
           await _store.markOutboundSuccess(op.id);
           pushed++;
         case ApplyResult.permanentFailure:
-          await _store.markOutboundSuccess(op.id);
+          await _store.markOutboundPermanentFailure(
+            id: op.id,
+            error: 'provider rejected ${op.op}',
+            failedAtMs: DateTime.now().millisecondsSinceEpoch,
+          );
           permanent++;
           lastError = 'permanent failure for op ${op.op}';
         case ApplyResult.transientFailure:
@@ -224,8 +236,7 @@ class OutboundPayloads {
   static String markRead({required String messageId, required bool read}) =>
       jsonEncode({'message_id': messageId, 'read': read});
 
-  static String archive(String threadId) =>
-      jsonEncode({'thread_id': threadId});
+  static String archive(String threadId) => jsonEncode({'thread_id': threadId});
 
   static String sendDraft({
     required String to,

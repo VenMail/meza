@@ -31,31 +31,34 @@
 
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../companion/meza_character.dart';
 import '../companion/meza_speech.dart';
-import '../design/palette.dart';
 import '../design/tokens.dart';
 import '../tts/meza_tts.dart';
 import '../tts/tts_warning_chip.dart';
+import '../tts/web_pcm_player_stub.dart'
+    if (dart.library.html) '../tts/web_pcm_player_web.dart';
 import 'provider_glyphs.dart';
 
 enum _Checkpoint { hello, voice, name, mail, done }
 
-typedef MailConnectCallback = Future<MailConnectResult> Function(String provider);
+typedef MailConnectCallback = Future<MailConnectResult> Function(
+    String provider);
 
 class MailConnectResult {
   final bool ok;
   final String? email;
   final String? errorMessage;
   const MailConnectResult.success(this.email)
-      : ok = true, errorMessage = null;
+      : ok = true,
+        errorMessage = null;
   const MailConnectResult.failure(this.errorMessage)
-      : ok = false, email = null;
+      : ok = false,
+        email = null;
 }
 
 @immutable
@@ -97,6 +100,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
   String _thoughtRevealed = '';
   String _thoughtFull = '';
   Timer? _typingTimer;
+  int _speechGeneration = 0;
 
   bool _working = false;
   String? _mailError;
@@ -104,7 +108,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _enter(_Checkpoint.hello));
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _enter(_Checkpoint.hello));
   }
 
   @override
@@ -118,12 +123,16 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
 
   MezaMood _moodFor(_Checkpoint c) {
     switch (c) {
-      case _Checkpoint.hello:  return MezaMood.curious;
-      case _Checkpoint.voice:  return MezaMood.focused;
-      case _Checkpoint.name:   return MezaMood.curious;
+      case _Checkpoint.hello:
+        return MezaMood.curious;
+      case _Checkpoint.voice:
+        return MezaMood.focused;
+      case _Checkpoint.name:
+        return MezaMood.curious;
       case _Checkpoint.mail:
         return _mailError != null ? MezaMood.shy : MezaMood.focused;
-      case _Checkpoint.done:   return MezaMood.delighted;
+      case _Checkpoint.done:
+        return MezaMood.delighted;
     }
   }
 
@@ -131,21 +140,22 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
     switch (c) {
       case _Checkpoint.hello:
         return "Hey. I'm Meza. I'll listen for what matters in "
-               "your life and tell you about it once a day.";
+            'your life and tell you about it once a day.';
       case _Checkpoint.voice:
-        return "How would you like me to sound?";
+        return 'How would you like me to sound?';
       case _Checkpoint.name:
-        return "And what should I call you?";
+        return 'And what should I call you?';
       case _Checkpoint.mail:
         return _mailError != null
             ? "That didn't land. Want to try again?"
             : "Let me in. I'll never send anything without asking.";
       case _Checkpoint.done:
-        return "All set! Let me pull up your briefing…";
+        return 'All set! Let me pull up your briefing…';
     }
   }
 
   Future<void> _enter(_Checkpoint c) async {
+    primeWebPcmAudio();
     final thought = _thoughtFor(c);
 
     // Stop any in-progress mouth animation before changing checkpoints.
@@ -165,8 +175,14 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
     _typingTimer?.cancel();
     var i = 0;
     _typingTimer = Timer.periodic(const Duration(milliseconds: 28), (t) {
-      if (!mounted) { t.cancel(); return; }
-      if (i >= thought.length) { t.cancel(); return; }
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (i >= thought.length) {
+        t.cancel();
+        return;
+      }
       i++;
       setState(() => _thoughtRevealed = thought.substring(0, i));
     });
@@ -174,10 +190,26 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
     // Speak via the gateway relay (Cartesia primary → Kokoro fallback,
     // same code path on web and native). Visemes come back with real
     // phoneme timings and drive the mouth through _speechDriver.
-    final ttsAsync = ref.read(mezaTtsProvider);
-    ttsAsync.whenData((tts) {
-      unawaited(tts.speak(thought, driver: _speechDriver));
-    });
+    final speechGeneration = ++_speechGeneration;
+    final voice = _palette.identifier;
+    unawaited(_speakThought(thought, speechGeneration, voice));
+  }
+
+  Future<void> _speakThought(
+    String thought,
+    int speechGeneration,
+    String voice,
+  ) async {
+    try {
+      final tts = await ref
+          .read(mezaTtsProvider.future)
+          .timeout(const Duration(seconds: 4));
+      if (!mounted || speechGeneration != _speechGeneration) return;
+      await tts.speak(thought, driver: _speechDriver, voice: voice);
+    } catch (_) {
+      if (!mounted || speechGeneration != _speechGeneration) return;
+      await _speechDriver.speakText(thought);
+    }
   }
 
   @override
@@ -187,7 +219,6 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
       body: Stack(
         children: [
           _ParallaxBackground(checkpoint: _checkpoint, palette: _palette),
-
           SafeArea(
             child: LayoutBuilder(
               builder: (context, box) {
@@ -196,13 +227,14 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
                 return Column(
                   children: [
                     // Top bar — TTS warning chip + maybe skip button.
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 8,
+                    const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
                       ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.end,
-                        children: const [TtsWarningChip()],
+                        children: [TtsWarningChip()],
                       ),
                     ),
 
@@ -223,7 +255,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
                     // screens, but in practice fits in 3 lines.
                     Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 32, vertical: 12,
+                        horizontal: 32,
+                        vertical: 12,
                       ),
                       child: _Thought(text: _thoughtRevealed),
                     ),
@@ -288,8 +321,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
                   child: _VoiceChip(
                     label: 'Warmer',
                     palette: VoicePalette.voiceA,
-                    selected: _palette.identifier ==
-                        VoicePalette.voiceA.identifier,
+                    selected:
+                        _palette.identifier == VoicePalette.voiceA.identifier,
                     onPressed: () {
                       setState(() => _palette = VoicePalette.voiceA);
                       _meza.react(MezaReaction.poke);
@@ -301,8 +334,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
                   child: _VoiceChip(
                     label: 'Cooler',
                     palette: VoicePalette.voiceB,
-                    selected: _palette.identifier ==
-                        VoicePalette.voiceB.identifier,
+                    selected:
+                        _palette.identifier == VoicePalette.voiceB.identifier,
                     onPressed: () {
                       setState(() => _palette = VoicePalette.voiceB);
                       _meza.react(MezaReaction.poke);
@@ -352,7 +385,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
             _ProviderButton(
               palette: _palette,
               label: 'Other mailbox (IMAP)',
-              glyph: AtSignGlyph(
+              glyph: const AtSignGlyph(
                 size: 22,
                 color: MezaColors.inkPrimary,
               ),
@@ -363,8 +396,8 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
               const SizedBox(height: 12),
               Text(
                 _mailError!,
-                style: MezaTypography.bodyLarge
-                    .copyWith(color: _palette.primary),
+                style:
+                    MezaTypography.bodyLarge.copyWith(color: _palette.primary),
                 textAlign: TextAlign.center,
               ),
             ],
@@ -381,7 +414,7 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
         );
       case _Checkpoint.done:
         return _PrimaryCta(
-          label: "Show me my briefing",
+          label: 'Show me my briefing',
           palette: _palette,
           onPressed: () {
             widget.onComplete(OnboardingResult(
@@ -403,7 +436,10 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
   }
 
   Future<void> _connect(String provider) async {
-    setState(() { _working = true; _mailError = null; });
+    setState(() {
+      _working = true;
+      _mailError = null;
+    });
     _meza.react(MezaReaction.acknowledge);
     try {
       final r = await widget.onConnectMail(provider);
@@ -411,7 +447,11 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
       if (r.ok) {
         _meza.react(MezaReaction.giggle);
         setState(() => _working = false);
-        _enter(_Checkpoint.done);
+        widget.onComplete(OnboardingResult(
+          palette: _palette,
+          name: _nameCtrl.text.trim(),
+          connectedEmail: r.email,
+        ));
       } else {
         setState(() {
           _working = false;
@@ -633,7 +673,8 @@ class _VoiceChip extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              width: 18, height: 18,
+              width: 18,
+              height: 18,
               decoration: BoxDecoration(
                 gradient: LinearGradient(colors: palette.orbGradient),
                 shape: BoxShape.circle,
@@ -691,7 +732,8 @@ class _ProviderButton extends StatelessWidget {
           children: [
             busy
                 ? const SizedBox(
-                    width: 22, height: 22,
+                    width: 22,
+                    height: 22,
                     child: CircularProgressIndicator(
                       strokeWidth: 2,
                       color: Colors.white54,
@@ -728,9 +770,9 @@ class _ParallaxBackground extends StatelessWidget {
     final center = switch (checkpoint) {
       _Checkpoint.hello => const Alignment(0.0, -0.45),
       _Checkpoint.voice => const Alignment(-0.3, -0.25),
-      _Checkpoint.name  => const Alignment(0.3, -0.1),
-      _Checkpoint.mail  => const Alignment(0.0, 0.0),
-      _Checkpoint.done  => const Alignment(0.0, -0.2),
+      _Checkpoint.name => const Alignment(0.3, -0.1),
+      _Checkpoint.mail => const Alignment(0.0, 0.0),
+      _Checkpoint.done => const Alignment(0.0, -0.2),
     };
     return AnimatedContainer(
       duration: const Duration(milliseconds: 620),

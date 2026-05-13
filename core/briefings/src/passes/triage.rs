@@ -3,6 +3,8 @@
 //! One LLM call. Input: personality.md + all ≤120 email envelopes.
 //! Output: scored ranking + relationship map.
 
+use std::collections::HashMap;
+
 use mezaam_router::{ChatMessage, LlmProvider, Role};
 
 use crate::{
@@ -29,7 +31,9 @@ pub async fn run(
     ];
 
     let resp = llm.complete(&messages).await?;
-    parse_output(&resp.text)
+    let mut output = parse_output(&resp.text)?;
+    normalize_ranked(&mut output, envelopes);
+    Ok(output)
 }
 
 // ── Prompt ────────────────────────────────────────────────────────────────────
@@ -145,6 +149,90 @@ fn days_ago_str(unix: i64) -> String {
     }
 }
 
+fn normalize_ranked(output: &mut TriageOutput, envelopes: &[EmailEnvelope]) {
+    let by_id: HashMap<&str, &EmailEnvelope> =
+        envelopes.iter().map(|e| (e.id.as_str(), e)).collect();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64;
+
+    for ranked in &mut output.ranked {
+        let Some(env) = by_id.get(ranked.id.as_str()).copied() else {
+            continue;
+        };
+        let subject = env.subject.to_ascii_lowercase();
+        let snippet = env.snippet.to_ascii_lowercase();
+        let sender = env.from_address.to_ascii_lowercase();
+
+        if is_security_or_auth_notice(&subject, &snippet, &sender) {
+            ranked.category = "news_interests".to_owned();
+            ranked.score = ranked.score.min(4);
+            ranked.urgency = "low".to_owned();
+            ranked.action_needed = false;
+            ranked.needs_full_body = false;
+            ranked.key_urls.clear();
+            continue;
+        }
+
+        if env.is_news_or_bulk && ranked.category != "news_interests" {
+            ranked.category = "news_interests".to_owned();
+            ranked.action_needed = false;
+            ranked.urgency = "low".to_owned();
+            ranked.score = ranked.score.min(5);
+        }
+
+        if is_stale_relative_meeting(&subject, &snippet, env.date_unix, now) {
+            ranked.score = ranked.score.min(3);
+            ranked.urgency = "low".to_owned();
+            ranked.action_needed = false;
+            ranked.needs_full_body = false;
+        }
+    }
+}
+
+fn is_security_or_auth_notice(subject: &str, snippet: &str, sender: &str) -> bool {
+    let text = format!("{subject} {snippet}");
+    let auth_words = [
+        "oauth",
+        "sign-in",
+        "signin",
+        "login",
+        "password",
+        "2fa",
+        "two-factor",
+        "verification code",
+        "authentication",
+        "security alert",
+        "new device",
+        "third-party application",
+    ];
+    let authish = auth_words.iter().any(|w| text.contains(w));
+    authish
+        || (sender.ends_with("@github.com")
+            && (text.contains("application") || text.contains("security")))
+}
+
+fn is_stale_relative_meeting(subject: &str, snippet: &str, sent_unix: i64, now_unix: i64) -> bool {
+    let text = format!("{subject} {snippet}");
+    let meetingish = text.contains("meeting")
+        || text.contains("calendar")
+        || text.contains("appointment")
+        || text.contains("starts in")
+        || text.contains("starting in");
+    if !meetingish {
+        return false;
+    }
+    let relative_time = text.contains("starts in")
+        || text.contains("starting in")
+        || text.contains("in 20 minutes")
+        || text.contains("in 1 hour")
+        || text.contains("in 2 hours")
+        || text.contains("in 3 hours")
+        || text.contains("in 4 hours");
+    relative_time && now_unix.saturating_sub(sent_unix) > 6 * 60 * 60
+}
+
 // ── Output parsing ────────────────────────────────────────────────────────────
 
 fn parse_output(raw: &str) -> Result<TriageOutput, BriefingsError> {
@@ -225,4 +313,90 @@ fn extract_json_object(s: &str) -> Option<&str> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::{EmailEnvelope, RankedEmail};
+
+    fn env(id: &str, subject: &str, snippet: &str, from: &str, age_secs: i64) -> EmailEnvelope {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        EmailEnvelope {
+            id: id.to_owned(),
+            thread_id: format!("thread-{id}"),
+            from_display: from.split('@').next().unwrap_or(from).to_owned(),
+            from_address: from.to_owned(),
+            subject: subject.to_owned(),
+            snippet: snippet.to_owned(),
+            date_unix: now.saturating_sub(age_secs),
+            is_reply: false,
+            is_news_or_bulk: false,
+            size_bytes: 0,
+            origin_country: None,
+            origin_city: None,
+        }
+    }
+
+    fn ranked(id: &str, category: &str) -> RankedEmail {
+        RankedEmail {
+            id: id.to_owned(),
+            score: 9,
+            category: category.to_owned(),
+            needs_full_body: true,
+            urgency: "high".to_owned(),
+            contact_type: "unknown".to_owned(),
+            action_needed: true,
+            key_urls: vec!["https://example.com".to_owned()],
+        }
+    }
+
+    #[test]
+    fn oauth_application_notice_is_not_a_career_opportunity() {
+        let envelopes = vec![env(
+            "m1",
+            "[GitHub] A third-party OAuth application has been added",
+            "Review the OAuth application.",
+            "noreply@github.com",
+            60,
+        )];
+        let mut out = TriageOutput {
+            ranked: vec![ranked("m1", "career")],
+            relationship_map: Vec::new(),
+        };
+
+        normalize_ranked(&mut out, &envelopes);
+
+        let item = &out.ranked[0];
+        assert_eq!(item.category, "news_interests");
+        assert_eq!(item.urgency, "low");
+        assert!(!item.action_needed);
+        assert!(item.score <= 4);
+        assert!(item.key_urls.is_empty());
+    }
+
+    #[test]
+    fn stale_relative_meeting_is_not_urgent() {
+        let envelopes = vec![env(
+            "m2",
+            "Efeturi's Meeting starts in 20 minutes",
+            "Meeting reminder. Starts in 20 minutes.",
+            "efeturi@example.com",
+            4 * 86_400,
+        )];
+        let mut out = TriageOutput {
+            ranked: vec![ranked("m2", "career")],
+            relationship_map: Vec::new(),
+        };
+
+        normalize_ranked(&mut out, &envelopes);
+
+        let item = &out.ranked[0];
+        assert_eq!(item.urgency, "low");
+        assert!(!item.action_needed);
+        assert!(item.score <= 3);
+    }
 }

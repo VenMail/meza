@@ -63,6 +63,34 @@
   </div>
 
   <script>
+    // The beta web app should always run the newest command-center client.
+    // Clear only Flutter's app-shell caches; leave IndexedDB/localStorage alone.
+    (function() {
+      if (!('serviceWorker' in navigator)) return;
+      window.addEventListener('load', function() {
+        var hadController = Boolean(navigator.serviceWorker.controller);
+        var unregister = navigator.serviceWorker.getRegistrations()
+          .then(function(registrations) {
+            return Promise.all(registrations.map(function(registration) {
+              return registration.unregister();
+            }));
+          });
+        var clearShellCaches = window.caches
+          ? caches.keys().then(function(keys) {
+              return Promise.all(keys
+                .filter(function(key) { return key.indexOf('flutter-') === 0; })
+                .map(function(key) { return caches.delete(key); }));
+            })
+          : Promise.resolve();
+        Promise.all([unregister, clearShellCaches]).then(function() {
+          if (hadController && !sessionStorage.getItem('mezaam.sw-reset')) {
+            sessionStorage.setItem('mezaam.sw-reset', '1');
+            window.location.reload();
+          }
+        }).catch(function() {});
+      });
+    })();
+
     // Hide the loading screen once Flutter is ready.
     window.addEventListener('flutter-first-frame', function() {
       var el = document.getElementById('loading');

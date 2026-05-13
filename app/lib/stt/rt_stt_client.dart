@@ -14,7 +14,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:record/record.dart';
@@ -93,11 +92,13 @@ class RtSttClient {
       if (!granted) {
         _events.add(SttEvent.error('mic-permission-denied'));
         _running = false;
+        await _teardown();
         return;
       }
     } catch (e) {
       _events.add(SttEvent.error('mic-permission: $e'));
       _running = false;
+      await _teardown();
       return;
     }
 
@@ -108,12 +109,13 @@ class RtSttClient {
     } catch (e) {
       _events.add(SttEvent.error('ws-connect: $e'));
       _running = false;
+      await _teardown();
       return;
     }
 
     _wsSub = _ws!.stream.listen(
       _onWsFrame,
-      onError: (e) => _events.add(SttEvent.error('ws: $e')),
+      onError: (Object e) => _events.add(SttEvent.error('ws: $e')),
       onDone: () {
         if (!_closed) _events.add(SttEvent.closed());
       },
@@ -126,13 +128,16 @@ class RtSttClient {
           sampleRate: sampleRate,
           numChannels: 1,
           bitRate: 256000,
+          autoGain: true,
+          echoCancel: true,
+          noiseSuppress: true,
+          streamBufferSize: sampleRate ~/ 10 * 2,
         ),
       );
       _pcmSub = pcmStream.listen(
         (chunk) {
           if (_closed) return;
-          final bytes =
-              chunk is Uint8List ? chunk : Uint8List.fromList(chunk);
+          final bytes = chunk;
           _emitAmplitude(bytes);
           try {
             _ws?.sink.add(bytes);
@@ -140,10 +145,11 @@ class RtSttClient {
             // Backpressure: drop; the relay flushes at end_of_audio.
           }
         },
-        onError: (e) => debugPrint('rt_stt: pcm error $e'),
+        onError: (Object e) => debugPrint('rt_stt: pcm error $e'),
       );
     } catch (e) {
       _events.add(SttEvent.error('record-start: $e'));
+      _running = false;
       await _teardown();
     }
   }
@@ -179,6 +185,7 @@ class RtSttClient {
   // ── internals ───────────────────────────────────────────────────────
 
   Future<void> _teardown() async {
+    _running = false;
     try {
       await _recorder?.stop();
     } catch (_) {}
@@ -206,24 +213,19 @@ class RtSttClient {
     switch (type) {
       case 'ready':
         _events.add(SttEvent.ready(v['backend'] as String?));
-        break;
       case 'backend':
         _events.add(SttEvent.ready(v['name'] as String?));
-        break;
       case 'partial':
         _events.add(SttEvent.partial((v['text'] as String?) ?? ''));
-        break;
       case 'final':
         _events.add(SttEvent.finalResult(
           (v['text'] as String?) ?? '',
           isEndpoint: (v['is_endpoint'] as bool?) ?? false,
         ));
-        break;
       case 'error':
         _events.add(SttEvent.error(
           (v['message'] as String?) ?? (v['code'] as String?) ?? 'error',
         ));
-        break;
     }
   }
 

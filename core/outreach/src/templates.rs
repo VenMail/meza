@@ -96,7 +96,13 @@ mod tests {
 
     #[test]
     fn templates_never_cite_metrics_or_shame() {
-        let banned = ["days", "streak", "you haven't", "it's been", "falling behind"];
+        let banned = [
+            "days",
+            "streak",
+            "you haven't",
+            "it's been",
+            "falling behind",
+        ];
         for t in [
             OutreachTemplate::CheckIn,
             OutreachTemplate::CatchUp,
@@ -118,7 +124,11 @@ mod tests {
 
     #[test]
     fn render_substitutes_topic_for_recall() {
-        let s = render_handle(OutreachTemplate::RecallTopic, "Ade", Some("the Lisbon trip"));
+        let s = render_handle(
+            OutreachTemplate::RecallTopic,
+            "Ade",
+            Some("the Lisbon trip"),
+        );
         assert_eq!(s, "hey Ade, something reminded me of the Lisbon trip.");
     }
 
@@ -130,8 +140,17 @@ mod tests {
 
     #[test]
     fn nudge_mapping_covers_every_nudge_copy() {
-        assert_eq!(nudge_to_draft_copy(NudgeCopy::ThinkingOf), OutreachTemplate::CheckIn);
-        assert_eq!(nudge_to_draft_copy(NudgeCopy::WantToTell), OutreachTemplate::CatchUp);
-        assert_eq!(nudge_to_draft_copy(NudgeCopy::OnMyMindToo), OutreachTemplate::CheckIn);
+        assert_eq!(
+            nudge_to_draft_copy(NudgeCopy::ThinkingOf),
+            OutreachTemplate::CheckIn
+        );
+        assert_eq!(
+            nudge_to_draft_copy(NudgeCopy::WantToTell),
+            OutreachTemplate::CatchUp
+        );
+        assert_eq!(
+            nudge_to_draft_copy(NudgeCopy::OnMyMindToo),
+            OutreachTemplate::CheckIn
+        );
     }
 }

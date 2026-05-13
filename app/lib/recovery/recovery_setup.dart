@@ -26,7 +26,7 @@ class RecoverySetupResult {
 /// Step 2 — pick 2–3 trusted contacts + their channel.
 /// Step 3 — consent for sensitive quiz topics.
 class RecoverySetupScreen extends StatefulWidget {
-  RecoverySetupScreen({super.key});
+  const RecoverySetupScreen({super.key});
 
   @override
   State<RecoverySetupScreen> createState() => _RecoverySetupScreenState();
@@ -58,7 +58,7 @@ class _RecoverySetupScreenState extends State<RecoverySetupScreen> {
           children: [
           _ExplainerBlock(),
           const SizedBox(height: 32),
-          _SectionLabel('trusted contacts'),
+          const _SectionLabel('trusted contacts'),
           const SizedBox(height: 8),
           Text(
             'if you lose this device, two of these three can help you recover. '
@@ -78,7 +78,7 @@ class _RecoverySetupScreenState extends State<RecoverySetupScreen> {
           if (_trustees.length < 3)
             _AddTrusteeButton(onAdd: (c) => setState(() => _trustees.add(c))),
           const SizedBox(height: 32),
-          _SectionLabel('quiz topics'),
+          const _SectionLabel('quiz topics'),
           const SizedBox(height: 8),
           SwitchListTile(
             value: _allowSensitive,
@@ -96,7 +96,7 @@ class _RecoverySetupScreenState extends State<RecoverySetupScreen> {
                 color: MezaColors.inkMuted,
               ),
             ),
-            activeColor: MezaColors.accentEmerald,
+            activeThumbColor: MezaColors.accentEmerald,
           ),
           const SizedBox(height: 40),
           ElevatedButton(
@@ -159,7 +159,7 @@ class _ExplainerBlock extends StatelessWidget {
           const SizedBox(height: 8),
           Text(
             "if you ever lose this device, we'll ask you a short memory quiz — "
-            "the kind only you would know — and two of your trusted contacts will "
+            'the kind only you would know — and two of your trusted contacts will '
             "confirm it's really you.",
             style: MezaTypography.bodyMedium.copyWith(
               color: MezaColors.inkMuted,

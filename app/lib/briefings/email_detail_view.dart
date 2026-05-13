@@ -13,6 +13,8 @@
 // fields (from_address, sent_at_ms, body_preview) drive a minimal view
 // and the Tovbase block collapses to the plain email.
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,7 +44,7 @@ class EmailDetailView extends ConsumerStatefulWidget {
 
 class _EmailDetailViewState extends ConsumerState<EmailDetailView> {
   Future<Map<String, dynamic>?>? _enrichFuture;
-  Future<String?>? _replyFuture;
+  Future<GatewayActionPlan?>? _replyFuture;
   bool?
       _unreadOverride; // Local state to reflect mark read/unread changes immediately
 
@@ -52,17 +54,15 @@ class _EmailDetailViewState extends ConsumerState<EmailDetailView> {
     final client = ref.read(gatewayClientProvider);
     _enrichFuture = client.tovEnrich(email: widget.envelope.fromAddress);
 
-    final card = widget.card;
-    if (card != null) {
-      final userId = ref.read(currentUserIdProvider);
-      _replyFuture = client.askAboutCard(
-        userId: userId,
-        card: card,
-        question:
-            'Draft a 2-3 sentence reply to the sender of ${widget.envelope.fromAddress}. '
-            'Match the tone of their message.',
-      );
-    }
+    final userId = ref.read(currentUserIdProvider);
+    _replyFuture = client.plannerThreadDraft(
+      userId: userId,
+      accountId: widget.envelope.accountId,
+      messageId: widget.envelope.id,
+      threadId: widget.envelope.threadId,
+      intent: 'Draft a 2-3 sentence reply to the sender.',
+      tone: 'natural and relationship-aware',
+    );
   }
 
   @override
@@ -74,7 +74,7 @@ class _EmailDetailViewState extends ConsumerState<EmailDetailView> {
       appBar: AppBar(
         backgroundColor: MezaColors.surfaceVoid,
         elevation: 0,
-        iconTheme: IconThemeData(color: MezaColors.inkPrimary),
+        iconTheme: const IconThemeData(color: MezaColors.inkPrimary),
         title: Text(
           env.subject.isEmpty ? '(no subject)' : env.subject,
           maxLines: 1,
@@ -100,7 +100,7 @@ class _EmailDetailViewState extends ConsumerState<EmailDetailView> {
             },
           ),
           const SizedBox(height: 20),
-          _SectionLabel(label: 'Summary'),
+          const _SectionLabel(label: 'Summary'),
           const SizedBox(height: 6),
           Text(
             summary,
@@ -110,7 +110,7 @@ class _EmailDetailViewState extends ConsumerState<EmailDetailView> {
             ),
           ),
           const SizedBox(height: 20),
-          _SectionLabel(label: 'Recommended reply'),
+          const _SectionLabel(label: 'Recommended reply'),
           const SizedBox(height: 6),
           _RecommendedReplyCard(
             envelope: env,
@@ -129,7 +129,7 @@ class _EmailDetailViewState extends ConsumerState<EmailDetailView> {
     if (trimmed.length <= 300) return trimmed;
     final cut = trimmed.substring(0, 300);
     final lastSpace = cut.lastIndexOf(' ');
-    return (lastSpace > 200 ? cut.substring(0, lastSpace) : cut) + '…';
+    return '${lastSpace > 200 ? cut.substring(0, lastSpace) : cut}…';
   }
 }
 
@@ -198,7 +198,8 @@ class _SenderHeader extends StatelessWidget {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Icon(Icons.schedule, size: 13, color: MezaColors.inkMuted),
+                  const Icon(Icons.schedule,
+                      size: 13, color: MezaColors.inkMuted),
                   const SizedBox(width: 5),
                   Text(
                     _formatDateTime(envelope.sentAtMs),
@@ -207,7 +208,8 @@ class _SenderHeader extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Icon(Icons.public, size: 13, color: MezaColors.inkMuted),
+                  const Icon(Icons.public,
+                      size: 13, color: MezaColors.inkMuted),
                   const SizedBox(width: 5),
                   Text(
                     _timezoneLabel(),
@@ -233,7 +235,8 @@ class _SenderHeader extends StatelessWidget {
                   },
                   child: Row(
                     children: [
-                      Icon(Icons.link, size: 13, color: MezaColors.accentEmber),
+                      const Icon(Icons.link,
+                          size: 13, color: MezaColors.accentEmber),
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
@@ -420,7 +423,7 @@ class _PlatformChip extends StatelessWidget {
           ),
           if (verified) ...[
             const SizedBox(width: 4),
-            Icon(Icons.verified, size: 12, color: MezaColors.accentEmber),
+            const Icon(Icons.verified, size: 12, color: MezaColors.accentEmber),
           ],
         ],
       ),
@@ -471,11 +474,14 @@ class _ActionBar extends ConsumerWidget {
         read: newReadState, // true = mark read, false = mark unread
         nowMs: DateTime.now().millisecondsSinceEpoch,
       );
+      if (newReadState) {
+        await _ackActed(ref);
+      }
       // Update local state to reflect the toggle
       onToggleRead(!isUnread);
       messenger.showSnackBar(
         SnackBar(
-          content: Text(isUnread ? 'Marked as read' : 'Marked as unread'),
+          content: Text(isUnread ? 'Mark read queued' : 'Mark unread queued'),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -501,9 +507,10 @@ class _ActionBar extends ConsumerWidget {
         messageId: envelope.id,
         nowMs: DateTime.now().millisecondsSinceEpoch,
       );
+      await _ackActed(ref);
       messenger.showSnackBar(
         SnackBar(
-          content: const Text('Archived'),
+          content: const Text('Archive queued'),
           duration: const Duration(seconds: 2),
           action: SnackBarAction(
             label: 'Undo',
@@ -520,6 +527,19 @@ class _ActionBar extends ConsumerWidget {
           duration: const Duration(seconds: 2),
         ),
       );
+    }
+  }
+
+  Future<void> _ackActed(WidgetRef ref) async {
+    try {
+      final client = ref.read(gatewayClientProvider);
+      final userId = ref.read(currentUserIdProvider);
+      await client.ackBriefedItems(
+        userId: userId,
+        emailIds: [envelope.id],
+      );
+    } catch (_) {
+      // Local action already landed; ack only improves future briefing dedup.
     }
   }
 }
@@ -594,7 +614,7 @@ class _RecommendedReplyCard extends StatefulWidget {
   });
 
   final MessageEnvelope envelope;
-  final Future<String?>? replyFuture;
+  final Future<GatewayActionPlan?>? replyFuture;
   final BriefingCard? card;
 
   @override
@@ -618,7 +638,7 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
 
     if (widget.replyFuture == null) {
       return Text(
-        'Dive in from a briefing card to get a drafted reply.',
+        'No planner draft available yet.',
         style: MezaTypography.bodyLarge.copyWith(
           color: MezaColors.inkMuted,
           fontStyle: FontStyle.italic,
@@ -626,7 +646,7 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
       );
     }
 
-    return FutureBuilder<String?>(
+    return FutureBuilder<GatewayActionPlan?>(
       future: widget.replyFuture,
       builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) {
@@ -649,7 +669,8 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
           );
         }
 
-        final text = (snap.data ?? '').trim();
+        final record = snap.data;
+        final text = (record?.plan.draft ?? '').trim();
         if (text.isEmpty) {
           return Text(
             'No reply draft available. Ask Meza to try again from the briefing card.',
@@ -665,26 +686,15 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
             kind: RecommendedActionKind.reply,
             verbLabel: 'Reply to ${widget.envelope.fromAddress}',
             bodyDraft: text,
-            rationale:
-                'Drafted based on the message context and your relationship history.',
-            confidence: RecommendationConfidence.high,
+            rationale: record?.plan.reasoningSummary ??
+                'Drafted from cited thread context.',
+            confidence: _cardConfidence(record?.plan.confidence),
           ),
           onSend: (body) async {
-            // Navigate to conversation view with the drafted reply
             final messenger = ScaffoldMessenger.of(context);
             try {
-              // Queue the reply via mail store
-              final store = await MailStore.open();
-              await store.enqueueOutbound(
-                accountId: widget.envelope.accountId,
-                op: 'send_reply',
-                payloadJson:
-                    '{"thread_id":"${widget.envelope.threadId}","body":"${_jsonEscape(body)}"}',
-                idempotencyKey:
-                    'reply_${widget.envelope.id}_${DateTime.now().millisecondsSinceEpoch}',
-                nowMs: DateTime.now().millisecondsSinceEpoch,
-              );
-              await store.close();
+              await _queuePlan(record, body);
+              await _ackActed();
               if (mounted) {
                 messenger.showSnackBar(
                   const SnackBar(content: Text('Reply queued for sending')),
@@ -724,17 +734,8 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
                   onSendReply: (
                       {required String body,
                       required List<String> recipients}) async {
-                    final store = await MailStore.open();
-                    await store.enqueueOutbound(
-                      accountId: widget.envelope.accountId,
-                      op: 'send_reply',
-                      payloadJson:
-                          '{"thread_id":"${widget.envelope.threadId}","body":"${_jsonEscape(body)}"}',
-                      idempotencyKey:
-                          'reply_${widget.envelope.id}_${DateTime.now().millisecondsSinceEpoch}',
-                      nowMs: DateTime.now().millisecondsSinceEpoch,
-                    );
-                    await store.close();
+                    await _queuePlan(record, body);
+                    await _ackActed();
                   },
                 ),
               ),
@@ -760,8 +761,83 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
     );
   }
 
-  static String _jsonEscape(String s) =>
-      s.replaceAll(r'\', r'\\').replaceAll('"', r'\"').replaceAll('\n', r'\n');
+  Future<void> _queuePlan(GatewayActionPlan? record, String body) async {
+    final container = ProviderScope.containerOf(context);
+    final store = await container.read(mailStoreProvider.future);
+    final client = container.read(gatewayClientProvider);
+    final userId = container.read(currentUserIdProvider);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final plan = record?.plan;
+    final ops = plan?.providerOps ?? const <ProviderOpPlan>[];
+    final op = ops.firstWhere(
+      (op) => op.provider == 'mail' && op.op == 'send_reply',
+      orElse: () => ProviderOpPlan(
+        provider: 'mail',
+        op: 'send_reply',
+        payload: <String, dynamic>{
+          'message_id': widget.envelope.id,
+          'thread_id': widget.envelope.threadId,
+          'subject': widget.envelope.subject,
+          'to': widget.envelope.fromAddress,
+        },
+      ),
+    );
+    final payload = Map<String, dynamic>.from(op.payload);
+    payload['body'] = body;
+    payload['message_id'] = payload['message_id'] ?? widget.envelope.id;
+    payload['thread_id'] = payload['thread_id'] ?? widget.envelope.threadId;
+    if (record != null) {
+      payload['action_plan_id'] = record.plan.id;
+      if (record.plannerRunId != null) {
+        payload['planner_run_id'] = record.plannerRunId;
+      }
+      payload['risk'] = record.plan.risk;
+      payload['confidence'] = _confidenceScore(record.plan.confidence);
+      payload['citations'] = record.plan.citations;
+    }
+    await store.enqueueOutbound(
+      accountId: record?.accountId ?? widget.envelope.accountId,
+      op: op.op,
+      payloadJson: jsonEncode(payload),
+      idempotencyKey:
+          '${record?.plan.id ?? 'reply_${widget.envelope.id}'}_${op.op}_$now',
+      nowMs: now,
+    );
+    if (record != null && userId.isNotEmpty) {
+      await client.actionPlanFeedback(
+        userId: userId,
+        actionPlanId: record.plan.id,
+        feedbackState: 'approved',
+      );
+    }
+  }
+
+  RecommendationConfidence _cardConfidence(RecommendedConfidence? confidence) =>
+      switch (confidence) {
+        RecommendedConfidence.high => RecommendationConfidence.high,
+        RecommendedConfidence.medium => RecommendationConfidence.medium,
+        RecommendedConfidence.low => RecommendationConfidence.low,
+        null => RecommendationConfidence.medium,
+      };
+
+  double _confidenceScore(RecommendedConfidence confidence) =>
+      switch (confidence) {
+        RecommendedConfidence.high => 0.9,
+        RecommendedConfidence.medium => 0.65,
+        RecommendedConfidence.low => 0.35,
+      };
+
+  Future<void> _ackActed() async {
+    try {
+      final container = ProviderScope.containerOf(context);
+      final client = container.read(gatewayClientProvider);
+      final userId = container.read(currentUserIdProvider);
+      await client.ackBriefedItems(
+        userId: userId,
+        emailIds: [widget.envelope.id],
+      );
+    } catch (_) {}
+  }
 }
 
 class _FullEmailButton extends ConsumerWidget {
@@ -789,7 +865,8 @@ class _FullEmailButton extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            Icon(Icons.mail_outline, size: 16, color: MezaColors.accentEmber),
+            const Icon(Icons.mail_outline,
+                size: 16, color: MezaColors.accentEmber),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
@@ -800,7 +877,8 @@ class _FullEmailButton extends ConsumerWidget {
                 ),
               ),
             ),
-            Icon(Icons.arrow_forward, size: 16, color: MezaColors.accentEmber),
+            const Icon(Icons.arrow_forward,
+                size: 16, color: MezaColors.accentEmber),
           ],
         ),
       ),
@@ -841,7 +919,7 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
       appBar: AppBar(
         backgroundColor: MezaColors.surfaceVoid,
         elevation: 0,
-        iconTheme: IconThemeData(color: MezaColors.inkPrimary),
+        iconTheme: const IconThemeData(color: MezaColors.inkPrimary),
         title: Text(
           env.subject.isEmpty ? '(no subject)' : env.subject,
           maxLines: 1,
@@ -893,12 +971,12 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
                 ),
               ),
               const SizedBox(height: 24),
-              _SectionLabel(label: 'Mail headers'),
+              const _SectionLabel(label: 'Mail headers'),
               const SizedBox(height: 8),
               _HeaderTable(headers: headers),
               if (attachments.isNotEmpty) ...[
                 const SizedBox(height: 24),
-                _SectionLabel(label: 'Attachments'),
+                const _SectionLabel(label: 'Attachments'),
                 const SizedBox(height: 8),
                 ...attachments.map((a) => _AttachmentRow(att: a)),
               ],
@@ -1003,26 +1081,184 @@ class _ExpandedActionGrid extends ConsumerWidget {
       runSpacing: 10,
       children: [
         _ActionButton(
-          icon: Icons.forward,
+          icon: Icons.forward_outlined,
           label: 'Forward',
-          onTap: () => _queue(context, ref, 'forward_to_contact'),
+          onTap: () => _forward(context, ref),
         ),
         _ActionButton(
-          icon: Icons.event_available,
-          label: 'Schedule',
-          onTap: () => _queue(context, ref, 'schedule_meeting'),
+          icon: Icons.notifications_active_outlined,
+          label: 'Remind',
+          onTap: () => _createTask(context, ref, 'reminder'),
         ),
         _ActionButton(
-          icon: Icons.task_alt,
-          label: 'Task',
-          onTap: () => _queue(context, ref, 'convert_to_task'),
+          icon: Icons.low_priority_outlined,
+          label: 'Follow up',
+          onTap: () => _createTask(context, ref, 'follow_up'),
         ),
+        _ActionButton(
+          icon: Icons.event_available_outlined,
+          label: 'Propose time',
+          onTap: () => _proposeTime(context, ref),
+        ),
+        _ActionButton(
+          icon: Icons.snooze_outlined,
+          label: 'Snooze',
+          onTap: () => _snooze(context, ref),
+        ),
+        if (envelope.unread)
+          _ActionButton(
+            icon: Icons.mark_email_read_outlined,
+            label: 'Mark read',
+            onTap: () => _markRead(context, ref),
+          ),
+        if ((envelope.unsubscribeUrl ?? '').isNotEmpty)
+          _ActionButton(
+            icon: Icons.unsubscribe_outlined,
+            label: 'Unsubscribe',
+            onTap: () => _queue(context, ref, 'unsubscribe'),
+          ),
         _ActionButton(
           icon: Icons.archive_outlined,
           label: 'Archive',
           onTap: () => _archive(context, ref),
         ),
       ],
+    );
+  }
+
+  Future<void> _proposeTime(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.mediumImpact();
+    final body = await _showProposeTimeDialog(context, envelope);
+    if (body == null) return;
+    final store = ref.read(mailStoreProvider).asData?.value;
+    if (store == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await store.enqueueOutbound(
+      accountId: envelope.accountId,
+      op: 'propose_time',
+      payloadJson: jsonEncode({
+        'message_id': envelope.id,
+        'thread_id': envelope.threadId,
+        'subject': envelope.subject,
+        'to': envelope.fromAddress,
+        'body': body,
+      }),
+      idempotencyKey: 'propose_time_${envelope.id}_$now',
+      nowMs: now,
+    );
+    await _ackActed(ref);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Time proposal queued'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _snooze(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.mediumImpact();
+    final draft = await _showSnoozeDialog(context);
+    if (draft == null) return;
+    final store = ref.read(mailStoreProvider).asData?.value;
+    if (store == null) return;
+    final task = await store.snoozeMessage(
+      messageId: envelope.id,
+      dueAtMs: draft.dueAtMs,
+      note: draft.note,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    if (task == null) return;
+    await _ackActed(ref);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Snooze queued'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _forward(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.mediumImpact();
+    final draft = await _showForwardDialog(context);
+    if (draft == null) return;
+    final store = ref.read(mailStoreProvider).asData?.value;
+    if (store == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await store.enqueueOutbound(
+      accountId: envelope.accountId,
+      op: 'forward_to_contact',
+      payloadJson: jsonEncode({
+        'message_id': envelope.id,
+        'thread_id': envelope.threadId,
+        'subject': envelope.subject,
+        'to': draft.to,
+        'body': draft.note,
+      }),
+      idempotencyKey: 'forward_${envelope.id}_$now',
+      nowMs: now,
+    );
+    await _ackActed(ref);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Forward queued'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _createTask(
+    BuildContext context,
+    WidgetRef ref,
+    String initialType,
+  ) async {
+    HapticFeedback.mediumImpact();
+    final draft = await _showTaskDialog(context, initialType);
+    if (draft == null) return;
+    final store = ref.read(mailStoreProvider).asData?.value;
+    if (store == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final task = await store.createMailTask(
+      messageId: envelope.id,
+      taskType: draft.taskType,
+      title: draft.title,
+      note: draft.note,
+      dueAtMs: draft.dueAtMs,
+      nowMs: now,
+    );
+    if (task == null) return;
+    await _ackActed(ref);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          draft.taskType == 'follow_up'
+              ? 'Follow-up reminder queued'
+              : 'Reminder queued',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _markRead(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.mediumImpact();
+    final store = ref.read(mailStoreProvider).asData?.value;
+    if (store == null) return;
+    await store.markRead(
+      messageId: envelope.id,
+      read: true,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    await _ackActed(ref);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Mark read queued'),
+        duration: Duration(seconds: 2),
+      ),
     );
   }
 
@@ -1039,6 +1275,7 @@ class _ExpandedActionGrid extends ConsumerWidget {
       idempotencyKey: '${op}_${envelope.id}_$now',
       nowMs: now,
     );
+    await _ackActed(ref);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -1056,22 +1293,364 @@ class _ExpandedActionGrid extends ConsumerWidget {
       messageId: envelope.id,
       nowMs: DateTime.now().millisecondsSinceEpoch,
     );
+    await _ackActed(ref);
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Archived'),
+        content: Text('Archive queued'),
         duration: Duration(seconds: 2),
       ),
     );
   }
 
+  Future<void> _ackActed(WidgetRef ref) async {
+    try {
+      final client = ref.read(gatewayClientProvider);
+      final userId = ref.read(currentUserIdProvider);
+      await client.ackBriefedItems(
+        userId: userId,
+        emailIds: [envelope.id],
+      );
+    } catch (_) {}
+  }
+
   String _queuedLabel(String op) {
     return switch (op) {
-      'forward_to_contact' => 'Forward queued',
-      'schedule_meeting' => 'Meeting action queued',
-      'convert_to_task' => 'Task queued',
+      'unsubscribe' => 'Unsubscribe queued',
       _ => 'Action queued',
     };
+  }
+}
+
+class _ForwardDraft {
+  const _ForwardDraft({required this.to, required this.note});
+  final String to;
+  final String note;
+}
+
+class _MailTaskDraft {
+  const _MailTaskDraft({
+    required this.taskType,
+    required this.title,
+    required this.note,
+    required this.dueAtMs,
+  });
+  final String taskType;
+  final String title;
+  final String note;
+  final int dueAtMs;
+}
+
+class _SnoozeDraft {
+  const _SnoozeDraft({required this.dueAtMs, required this.note});
+  final int dueAtMs;
+  final String note;
+}
+
+class _DueOption {
+  const _DueOption(this.label, this.duration);
+  final String label;
+  final Duration duration;
+}
+
+const _dueOptions = [
+  _DueOption('Later today', Duration(hours: 4)),
+  _DueOption('Tomorrow', Duration(days: 1)),
+  _DueOption('Next week', Duration(days: 7)),
+];
+
+Future<String?> _showProposeTimeDialog(
+  BuildContext context,
+  MessageEnvelope envelope,
+) async {
+  final controller = TextEditingController(
+    text:
+        '${envelope.effectiveDisplayName}, happy to find time. Does tomorrow afternoon work?',
+  );
+  try {
+    return await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: MezaColors.surfaceRaised,
+        title: Text(
+          'Propose time',
+          style: MezaTypography.titleMedium.copyWith(
+            color: MezaColors.inkPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: TextField(
+          controller: controller,
+          minLines: 4,
+          maxLines: 7,
+          decoration: const InputDecoration(labelText: 'Reply'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final body = controller.text.trim();
+              if (body.isEmpty) return;
+              Navigator.of(dialogContext).pop(body);
+            },
+            child: const Text('Queue'),
+          ),
+        ],
+      ),
+    );
+  } finally {
+    controller.dispose();
+  }
+}
+
+Future<_ForwardDraft?> _showForwardDialog(BuildContext context) async {
+  final toController = TextEditingController();
+  final noteController = TextEditingController();
+  String? error;
+  try {
+    return await showDialog<_ForwardDraft>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) {
+          return AlertDialog(
+            backgroundColor: MezaColors.surfaceRaised,
+            title: Text(
+              'Forward email',
+              style: MezaTypography.titleMedium.copyWith(
+                color: MezaColors.inkPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: toController,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(
+                    labelText: 'Recipient',
+                    errorText: error,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteController,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Note',
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final to = toController.text.trim();
+                  if (!to.contains('@')) {
+                    setState(() => error = 'Enter a valid recipient');
+                    return;
+                  }
+                  Navigator.of(dialogContext).pop(
+                    _ForwardDraft(to: to, note: noteController.text.trim()),
+                  );
+                },
+                child: const Text('Queue'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  } finally {
+    toController.dispose();
+    noteController.dispose();
+  }
+}
+
+Future<_SnoozeDraft?> _showSnoozeDialog(BuildContext context) async {
+  final noteController = TextEditingController();
+  var due = _dueOptions[1];
+  try {
+    return await showDialog<_SnoozeDraft>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) {
+          return AlertDialog(
+            backgroundColor: MezaColors.surfaceRaised,
+            title: Text(
+              'Snooze',
+              style: MezaTypography.titleMedium.copyWith(
+                color: MezaColors.inkPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<_DueOption>(
+                  initialValue: due,
+                  decoration: const InputDecoration(labelText: 'Until'),
+                  items: _dueOptions
+                      .map(
+                        (option) => DropdownMenuItem(
+                          value: option,
+                          child: Text(option.label),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => due = value);
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteController,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Note'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final dueAt = DateTime.now().add(due.duration);
+                  Navigator.of(dialogContext).pop(
+                    _SnoozeDraft(
+                      dueAtMs: dueAt.millisecondsSinceEpoch,
+                      note: noteController.text.trim(),
+                    ),
+                  );
+                },
+                child: const Text('Queue'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  } finally {
+    noteController.dispose();
+  }
+}
+
+Future<_MailTaskDraft?> _showTaskDialog(
+  BuildContext context,
+  String initialType,
+) async {
+  final titleController = TextEditingController();
+  final noteController = TextEditingController();
+  var taskType = initialType;
+  var due = _dueOptions[1];
+  try {
+    return await showDialog<_MailTaskDraft>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) {
+          return AlertDialog(
+            backgroundColor: MezaColors.surfaceRaised,
+            title: Text(
+              taskType == 'follow_up' ? 'Follow up' : 'Reminder',
+              style: MezaTypography.titleMedium.copyWith(
+                color: MezaColors.inkPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: taskType,
+                  decoration: const InputDecoration(labelText: 'Type'),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'reminder',
+                      child: Text('Reminder'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'follow_up',
+                      child: Text('Follow-up'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => taskType = value);
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<_DueOption>(
+                  initialValue: due,
+                  decoration: const InputDecoration(labelText: 'When'),
+                  items: _dueOptions
+                      .map(
+                        (option) => DropdownMenuItem(
+                          value: option,
+                          child: Text(option.label),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() => due = value);
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(labelText: 'Title'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteController,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Note'),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () {
+                  final dueAt = DateTime.now().add(due.duration);
+                  Navigator.of(dialogContext).pop(
+                    _MailTaskDraft(
+                      taskType: taskType,
+                      title: titleController.text.trim(),
+                      note: noteController.text.trim(),
+                      dueAtMs: dueAt.millisecondsSinceEpoch,
+                    ),
+                  );
+                },
+                child: const Text('Queue'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  } finally {
+    titleController.dispose();
+    noteController.dispose();
   }
 }
 
@@ -1199,7 +1778,7 @@ class _AttachmentRowState extends ConsumerState<_AttachmentRow> {
           ),
           if (attachmentId != null && !_isDownloading)
             IconButton(
-              icon: Icon(
+              icon: const Icon(
                 Icons.download_rounded,
                 size: 18,
                 color: MezaColors.accentEmber,
@@ -1225,7 +1804,7 @@ class _AttachmentRowState extends ConsumerState<_AttachmentRow> {
         ),
       );
     }
-    return Icon(Icons.attachment, size: 16, color: MezaColors.inkMuted);
+    return const Icon(Icons.attachment, size: 16, color: MezaColors.inkMuted);
   }
 
   Widget _buildProgressIndicator(int totalBytes) {

@@ -151,7 +151,7 @@ class _InvitePanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          "tell me about someone who matters to you.",
+          'tell me about someone who matters to you.',
           style: MezaTypography.memoryContent(
             size: 28,
             soft: MezaTypography.frauncesVerySoft,
@@ -244,10 +244,8 @@ class _CapturePanelState extends ConsumerState<_CapturePanel> {
           setState(() {
             _statusText = ev.text.isEmpty ? 'Listening…' : ev.text;
           });
-          break;
         case SttEventKind.error:
           setState(() => _micReady = false);
-          break;
         case SttEventKind.ready:
         case SttEventKind.closed:
           break;

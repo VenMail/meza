@@ -32,8 +32,7 @@ pub use graph::{
 pub use redaction::{check as check_redaction, RedactionCheck};
 pub use store::{InMemoryStore, MemoryStore};
 pub use types::{
-    Embedding, ForgetReceipt, ForgetScope, MemoryId, MemoryNote, MemorySnippet,
-    RetrievalQuery,
+    Embedding, ForgetReceipt, ForgetScope, MemoryId, MemoryNote, MemorySnippet, RetrievalQuery,
 };
 
 use thiserror::Error;

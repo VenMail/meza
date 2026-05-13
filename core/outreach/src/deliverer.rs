@@ -142,12 +142,8 @@ impl MessageDeliverer for MockDeliverer {
                     outcome: DeliveryOutcome::Delivered,
                 })
             }
-            MockMode::AlwaysTransportError => {
-                Err(DeliveryError::Transport("simulated".into()))
-            }
-            MockMode::AlwaysRejected => {
-                Err(DeliveryError::Rejected("simulated".into()))
-            }
+            MockMode::AlwaysTransportError => Err(DeliveryError::Transport("simulated".into())),
+            MockMode::AlwaysRejected => Err(DeliveryError::Rejected("simulated".into())),
         }
     }
 }
@@ -180,10 +176,8 @@ impl WhatsAppCloudDeliverer {
     #[must_use]
     pub fn from_env() -> Self {
         Self {
-            phone_number_id: std::env::var("MEZAAM_WA_PHONE_NUMBER_ID")
-                .unwrap_or_default(),
-            access_token: std::env::var("MEZAAM_WA_ACCESS_TOKEN")
-                .unwrap_or_default(),
+            phone_number_id: std::env::var("MEZAAM_WA_PHONE_NUMBER_ID").unwrap_or_default(),
+            access_token: std::env::var("MEZAAM_WA_ACCESS_TOKEN").unwrap_or_default(),
             template_name: std::env::var("MEZAAM_WA_TEMPLATE_NAME")
                 .unwrap_or_else(|_| "mezaam_personal_note".into()),
         }
@@ -244,7 +238,10 @@ mod tests {
     async fn mock_transport_error_mode_returns_transport_err() {
         let m = MockDeliverer::new("test");
         m.set_mode(MockMode::AlwaysTransportError);
-        let err = m.send(UserId::new(), PersonId::new(), "x").await.unwrap_err();
+        let err = m
+            .send(UserId::new(), PersonId::new(), "x")
+            .await
+            .unwrap_err();
         assert!(matches!(err, DeliveryError::Transport(_)));
     }
 

@@ -117,11 +117,7 @@ pub fn apply(signals: &EnvelopeSignals) -> Verdict {
 
     // 4. Explicit promo markers — if the subject screams sale and the
     //    headers say bulk, it's a Promo.
-    if (has_unsub || bulk)
-        && PROMO_SUBJECT_MARKERS
-            .iter()
-            .any(|m| subject_lc.contains(m))
-    {
+    if (has_unsub || bulk) && PROMO_SUBJECT_MARKERS.iter().any(|m| subject_lc.contains(m)) {
         return Verdict {
             bucket: Bucket::Promo,
             urgency: Urgency::Low,

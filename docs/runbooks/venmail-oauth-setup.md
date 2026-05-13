@@ -149,7 +149,7 @@ dance:
 2. Posts `code_challenge` to `/v1/oauth/google/authorize`.
 3. Opens the returned URL in a system browser
    (`flutter_web_auth_2` or platform-specific web-auth session).
-4. Catches the redirect back at `mezaam://oauth/google` (deep link
+4. Catches the redirect back at `mezaam://oauth-callback` (deep link
    configured in AndroidManifest.xml + Info.plist).
 5. Extracts `code` from the redirect URL.
 6. Posts `code + verifier` to `/v1/oauth/google/exchange`.

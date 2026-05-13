@@ -61,7 +61,10 @@ mod tests {
     #[test]
     fn perfect_fts_hit_scores_high() {
         let score = fuse(Some(1.0), None, None);
-        assert!((score - 1.0).abs() < 1e-4, "perfect fts should score 1.0, got {score}");
+        assert!(
+            (score - 1.0).abs() < 1e-4,
+            "perfect fts should score 1.0, got {score}"
+        );
     }
 
     #[test]

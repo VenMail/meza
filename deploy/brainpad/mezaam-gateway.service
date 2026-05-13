@@ -18,7 +18,7 @@ Environment=RUST_LOG=info,mezaam_gateway=info
 # and the rest of the gateway works fine.
 Environment=GOOGLE_OAUTH_CLIENT_ID=
 Environment=GOOGLE_OAUTH_CLIENT_SECRET=
-Environment=GOOGLE_OAUTH_REDIRECT_URI=https://meza.brainpad.me/v1/oauth/google/callback
+Environment=GOOGLE_OAUTH_REDIRECT_URI=https://api.brainpad.me/v1/oauth/google/callback
 
 # Crash recovery
 Restart=on-failure

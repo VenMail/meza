@@ -8,7 +8,7 @@
 //! current published configuration — we track upstream changes in CI via a
 //! weekly smoke probe (see `tests/provider_smoke.rs`, lands with M2).
 
-use crate::types::{AuthMethod, ImapServer, OAuthHints, SmtpServer, Security};
+use crate::types::{AuthMethod, ImapServer, OAuthHints, Security, SmtpServer};
 
 /// One provider entry.
 pub struct Provider {
@@ -143,7 +143,14 @@ pub const PROVIDERS: &[Provider] = &[
     // to app-password flow.
     Provider {
         name: "Yahoo Mail",
-        domains: &["yahoo.com", "yahoo.co.uk", "yahoo.ca", "yahoo.de", "ymail.com", "rocketmail.com"],
+        domains: &[
+            "yahoo.com",
+            "yahoo.co.uk",
+            "yahoo.ca",
+            "yahoo.de",
+            "ymail.com",
+            "rocketmail.com",
+        ],
         imap: ServerTemplate {
             hostname: "imap.mail.yahoo.com",
             port: 993,

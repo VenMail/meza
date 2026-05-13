@@ -44,10 +44,20 @@ pub enum CardKind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CardIntent {
-    OpenThread { thread_id: String },
-    DraftReply { thread_id: String, suggested: Option<String> },
-    NudgePerson { person_id: String, suggested: Option<String> },
-    OpenGrowthEvent { event_id: String },
+    OpenThread {
+        thread_id: String,
+    },
+    DraftReply {
+        thread_id: String,
+        suggested: Option<String>,
+    },
+    NudgePerson {
+        person_id: String,
+        suggested: Option<String>,
+    },
+    OpenGrowthEvent {
+        event_id: String,
+    },
     Dismiss,
 }
 

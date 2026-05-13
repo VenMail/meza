@@ -491,6 +491,9 @@ fn classify_intent(subject: &str, is_bulk: bool) -> IntentLabel {
         return IntentLabel::Newsletter;
     }
     let lower = subject.to_ascii_lowercase();
+    if looks_like_auth_or_security_notice(&lower) {
+        return IntentLabel::Generic;
+    }
     if lower.contains("intro from")
         || lower.contains("warm intro")
         || lower.contains("[intro]")
@@ -511,6 +514,18 @@ fn classify_intent(subject: &str, is_bulk: bool) -> IntentLabel {
         return IntentLabel::Receipt;
     }
     IntentLabel::Generic
+}
+
+fn looks_like_auth_or_security_notice(lower: &str) -> bool {
+    lower.contains("oauth")
+        || lower.contains("password")
+        || lower.contains("sign-in")
+        || lower.contains("signin")
+        || lower.contains("security")
+        || lower.contains("authentication")
+        || lower.contains("verification code")
+        || lower.contains("two-factor")
+        || lower.contains("third-party application")
 }
 
 fn format_unknown_label(key: &GroupedKey, _count: u32) -> String {

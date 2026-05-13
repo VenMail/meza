@@ -196,7 +196,7 @@ class _RecommendedActionCardState extends State<RecommendedActionCard>
           ),
         ),
         if (a.confidence == RecommendationConfidence.high)
-          _ConfidencePip(label: 'high'),
+          const _ConfidencePip(label: 'high'),
       ],
     );
   }

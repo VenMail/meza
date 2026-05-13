@@ -22,11 +22,12 @@
 
 use std::sync::Arc;
 
-use crate::recommendations::SenderTier;
+use crate::recommendations::{recommend, RecoContext, SenderTier};
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use mezaam_briefings::{
-    ask_about_card, build_personality, generate_flashcards, BriefingCard, BriefingSet, Confidence,
-    EmailLite, PersonalityDoc, RecommendedAction, RecommendedActionKind,
+    ask_about_card, build_personality, generate_flashcards, ActionPlan, ActionRisk, BriefingCard,
+    BriefingSet, Confidence, EmailLite, FeedbackState, PersonalityDoc, ProviderOpPlan,
+    RecommendedAction, RecommendedActionKind, UndoPlan,
 };
 use mezaam_router::{GroqProvider, LlmProvider};
 use mezaam_triage::{classify, Bucket, EnvelopeSignals, HeaderFacts};
@@ -184,6 +185,10 @@ pub struct FlashcardsRequest {
     pub access_token: String,
     #[serde(default)]
     pub personality_md: String,
+    /// User preference for "mails per category per day bucket".
+    /// Product default is 20; clients may tune within 5..=50.
+    #[serde(default)]
+    pub briefing_card_cap: Option<u32>,
     /// Pre-supplied emails — enables the legacy single-pass path (for testing).
     /// When absent the full pipeline runs against Gmail.
     #[serde(default)]
@@ -257,7 +262,8 @@ pub async fn handle_flashcards(
             Some(store) => match store.tenant(&req.user_id).await {
                 Ok(t) => {
                     let pool = t.pool.clone();
-                    let ctx = build_atomize_ctx(&pool, now).await;
+                    let cap = req.briefing_card_cap.unwrap_or(20).clamp(5, 50);
+                    let ctx = build_atomize_ctx(&pool, now, cap).await;
                     let prev = read_visit_cursor(&pool).await;
                     (Some(ctx), prev, Some(pool))
                 }
@@ -286,14 +292,19 @@ pub async fn handle_flashcards(
 
         // Write back the visit cursor on the success path so the next
         // call carries an accurate "since last visit" header.
-        if let Some(pool) = tenant_pool_for_writeback {
+        if let Some(pool) = tenant_pool_for_writeback.as_ref() {
             write_visit_cursor(&pool, now).await;
         }
 
         // Compute and attach recommended actions for each card.
         // Uses the first (highest priority) named atom's mail as the
         // recommendation target, or falls back to the first cited email.
-        attach_recommended_actions(&mut result, &atomize_ctx).await;
+        attach_recommended_actions(
+            &mut result,
+            &atomize_ctx,
+            tenant_pool_for_writeback.as_ref(),
+        )
+        .await;
 
         result
     };
@@ -334,70 +345,350 @@ async fn write_visit_cursor(pool: &sqlx::SqlitePool, now_unix: i64) {
 }
 
 /// Compute and attach recommended actions to each briefing card.
-/// Uses the first named atom's contact info + the highest-priority
-/// cited email as the recommendation target.
-///
-/// NOTE: This is a simplified integration. Full recommendation engine
-/// integration requires fetching email metadata (subject, snippet, sender)
-/// to properly populate RecoContext. For now, we attach a basic Reply
-/// recommendation for cards with named atoms from close contacts.
+/// Uses the first named atom's mail when possible, then falls back to
+/// the first cited email. The recommendation itself is backed by the
+/// synced `message_envelope` row so the UI doesn't show generic actions
+/// detached from the actual sender, subject, bulk status, or unsubscribe
+/// capability.
 async fn attach_recommended_actions(
     set: &mut BriefingSet,
     atomize_ctx: &Option<mezaam_briefings::passes::atomize::AtomizeContext>,
+    pool: Option<&sqlx::SqlitePool>,
 ) {
     for card in &mut set.cards {
-        // Pick the target mail: first named atom's mail, or first cited email
-        let target_atom = card.day_buckets.first().and_then(|b| b.named_atoms.first());
-
-        let Some(atom) = target_atom else { continue };
-
-        // Look up sender tier from relationships
-        let sender_tier = atomize_ctx
-            .as_ref()
-            .and_then(|ctx| {
-                ctx.relationships
-                    .get(&atom.contact.to_ascii_lowercase())
-                    .map(|(_, tier)| match tier {
-                        mezaam_briefings::passes::atomize::RelationshipTier::Close => {
-                            SenderTier::Close
-                        }
-                        mezaam_briefings::passes::atomize::RelationshipTier::Peer => {
-                            SenderTier::Peer
-                        }
-                        mezaam_briefings::passes::atomize::RelationshipTier::Tracked => {
-                            SenderTier::Tracked
-                        }
-                        mezaam_briefings::passes::atomize::RelationshipTier::Vendor => {
-                            SenderTier::Vendor
-                        }
-                    })
-            })
-            .unwrap_or(SenderTier::Tracked);
-
-        // Only suggest actions for Close/Peer/Tracked senders with action-needed atoms
-        let should_suggest = matches!(
-            sender_tier,
-            SenderTier::Close | SenderTier::Peer | SenderTier::Tracked
-        );
-
-        if !should_suggest {
+        let Some(mail_id) = target_mail_id(card) else {
             continue;
-        }
-
-        // Create a simple Reply recommendation
-        let action = RecommendedAction {
-            kind: RecommendedActionKind::Reply,
-            verb_label: format!("Reply to {}", atom.contact),
-            body_draft: None, // Would need email body to generate draft
-            rationale: "High-priority message from known contact".to_string(),
-            confidence: match sender_tier {
-                SenderTier::Close => Confidence::High,
-                SenderTier::Peer => Confidence::Medium,
-                _ => Confidence::Low,
-            },
+        };
+        let Some(pool) = pool else { continue };
+        let Some(meta) = load_recommendation_meta(pool, &mail_id).await else {
+            continue;
         };
 
-        card.recommended_action = Some(action);
+        let target_atom = card
+            .day_buckets
+            .iter()
+            .flat_map(|b| b.named_atoms.iter())
+            .find(|atom| atom.mail_id == mail_id);
+        let sender_tier = sender_tier_for(&meta.from_address, target_atom, atomize_ctx);
+        let action_needed = target_atom
+            .map(|atom| {
+                matches!(
+                    atom.reason_tier,
+                    mezaam_briefings::flashcards::ReasonTier::Action
+                        | mezaam_briefings::flashcards::ReasonTier::ActiveThread
+                        | mezaam_briefings::flashcards::ReasonTier::OpenAsk
+                )
+            })
+            .unwrap_or_else(|| looks_action_needed(&meta.subject, &meta.body_preview));
+
+        let ctx = RecoContext {
+            sender_address: &meta.from_address,
+            sender_voice_tag: target_atom.map(|atom| atom.contact.as_str()),
+            sender_tier,
+            subject: &meta.subject,
+            snippet: &meta.body_preview,
+            urgency: if action_needed { "high" } else { "normal" },
+            action_needed,
+            is_bulk: meta.is_bulk,
+            has_unsubscribe_url: meta.has_unsubscribe_url,
+            thread_has_open_ask: target_atom
+                .map(|atom| {
+                    matches!(
+                        atom.reason_tier,
+                        mezaam_briefings::flashcards::ReasonTier::OpenAsk
+                    )
+                })
+                .unwrap_or(false),
+            responder_count: meta.responder_count,
+            looks_like_meeting: looks_like_meeting_request(&meta.subject, &meta.body_preview),
+            calendar_invite: None,
+        };
+
+        if let Some(action) = recommend(&ctx) {
+            card.recommended_action = Some(to_briefing_action(action, &mail_id, &meta));
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct RecommendationMailMeta {
+    thread_id: String,
+    subject: String,
+    body_preview: String,
+    from_address: String,
+    is_bulk: bool,
+    has_unsubscribe_url: bool,
+    responder_count: u32,
+}
+
+async fn load_recommendation_meta(
+    pool: &sqlx::SqlitePool,
+    mail_id: &str,
+) -> Option<RecommendationMailMeta> {
+    use sqlx::Row as _;
+
+    let row = sqlx::query(
+        r"SELECT thread_id, subject, body_preview, from_address, to_addresses, cc_addresses,
+                 is_bulk, unsubscribe_url
+          FROM message_envelope
+          WHERE id = ?",
+    )
+    .bind(mail_id)
+    .fetch_optional(pool)
+    .await
+    .ok()??;
+
+    let to_addresses: String = row.get("to_addresses");
+    let cc_addresses: String = row.get("cc_addresses");
+    let responder_count = 1 + json_array_len(&to_addresses) + json_array_len(&cc_addresses);
+
+    Some(RecommendationMailMeta {
+        thread_id: row.get("thread_id"),
+        subject: row.get("subject"),
+        body_preview: row.get("body_preview"),
+        from_address: row.get("from_address"),
+        is_bulk: row.get::<i64, _>("is_bulk") != 0,
+        has_unsubscribe_url: row
+            .get::<Option<String>, _>("unsubscribe_url")
+            .is_some_and(|url| !url.trim().is_empty()),
+        responder_count,
+    })
+}
+
+fn target_mail_id(card: &BriefingCard) -> Option<String> {
+    card.day_buckets
+        .iter()
+        .flat_map(|bucket| bucket.named_atoms.iter().map(|atom| atom.mail_id.clone()))
+        .next()
+        .or_else(|| card.cited_email_ids.first().cloned())
+        .or_else(|| {
+            card.day_buckets
+                .iter()
+                .flat_map(|bucket| bucket.source_mail_ids.iter().cloned())
+                .next()
+        })
+}
+
+fn sender_tier_for(
+    from_address: &str,
+    target_atom: Option<&mezaam_briefings::flashcards::NamedAtom>,
+    atomize_ctx: &Option<mezaam_briefings::passes::atomize::AtomizeContext>,
+) -> SenderTier {
+    let Some(ctx) = atomize_ctx else {
+        return SenderTier::Tracked;
+    };
+    if let Some((_, tier)) = ctx.relationships.get(&from_address.to_ascii_lowercase()) {
+        return map_relationship_tier(*tier);
+    }
+    let Some(atom) = target_atom else {
+        return SenderTier::Tracked;
+    };
+    let contact = atom.contact.to_ascii_lowercase();
+    ctx.relationships
+        .values()
+        .find(|(voice_tag, _)| voice_tag.to_ascii_lowercase() == contact)
+        .map(|(_, tier)| map_relationship_tier(*tier))
+        .unwrap_or(SenderTier::Tracked)
+}
+
+fn map_relationship_tier(tier: mezaam_briefings::passes::atomize::RelationshipTier) -> SenderTier {
+    match tier {
+        mezaam_briefings::passes::atomize::RelationshipTier::Close => SenderTier::Close,
+        mezaam_briefings::passes::atomize::RelationshipTier::Peer => SenderTier::Peer,
+        mezaam_briefings::passes::atomize::RelationshipTier::Tracked => SenderTier::Tracked,
+        mezaam_briefings::passes::atomize::RelationshipTier::Vendor => SenderTier::Vendor,
+    }
+}
+
+fn looks_action_needed(subject: &str, snippet: &str) -> bool {
+    let text = format!("{subject} {snippet}").to_ascii_lowercase();
+    [
+        "action required",
+        "can you",
+        "could you",
+        "please",
+        "need your",
+        "waiting on",
+        "approval",
+        "review",
+        "respond",
+        "reply",
+        "?",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
+}
+
+fn looks_like_meeting_request(subject: &str, snippet: &str) -> bool {
+    let text = format!("{subject} {snippet}").to_ascii_lowercase();
+    [
+        "meeting",
+        "calendar",
+        "invite",
+        "zoom",
+        "google meet",
+        "call",
+        "sync",
+        "coffee",
+        "availability",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
+}
+
+fn json_array_len(raw: &str) -> u32 {
+    serde_json::from_str::<Vec<Value>>(raw)
+        .map(|items| items.len() as u32)
+        .unwrap_or(0)
+}
+
+fn to_briefing_action(
+    action: crate::recommendations::RecommendedAction,
+    mail_id: &str,
+    meta: &RecommendationMailMeta,
+) -> RecommendedAction {
+    let provider_op = provider_op_for_action(&action, mail_id, meta);
+    let op_name = provider_op.op.clone();
+    let confidence = match action.confidence {
+        crate::recommendations::Confidence::High => Confidence::High,
+        crate::recommendations::Confidence::Medium => Confidence::Medium,
+        crate::recommendations::Confidence::Low => Confidence::Low,
+    };
+    let body_draft = action.body_draft.clone();
+    RecommendedAction {
+        kind: match action.kind {
+            crate::recommendations::RecommendedActionKind::Reply => RecommendedActionKind::Reply,
+            crate::recommendations::RecommendedActionKind::ReplyAll => {
+                RecommendedActionKind::ReplyAll
+            }
+            crate::recommendations::RecommendedActionKind::Decline => {
+                RecommendedActionKind::Decline
+            }
+            crate::recommendations::RecommendedActionKind::AcceptMeeting => {
+                RecommendedActionKind::AcceptMeeting
+            }
+            crate::recommendations::RecommendedActionKind::ProposeTime => {
+                RecommendedActionKind::ProposeTime
+            }
+            crate::recommendations::RecommendedActionKind::Archive => {
+                RecommendedActionKind::Archive
+            }
+            crate::recommendations::RecommendedActionKind::Snooze => RecommendedActionKind::Snooze,
+            crate::recommendations::RecommendedActionKind::Unsubscribe => {
+                RecommendedActionKind::Unsubscribe
+            }
+            crate::recommendations::RecommendedActionKind::ForwardTo => {
+                RecommendedActionKind::ForwardTo
+            }
+            crate::recommendations::RecommendedActionKind::MarkDone => {
+                RecommendedActionKind::MarkDone
+            }
+        },
+        verb_label: action.verb_label,
+        body_draft: body_draft.clone(),
+        rationale: action.rationale.clone(),
+        confidence,
+        action_plan: Some(ActionPlan {
+            id: uuid::Uuid::new_v4().to_string(),
+            action_type: op_name.clone(),
+            risk: risk_for_provider_op(&op_name),
+            confidence,
+            requires_approval: requires_approval(&op_name),
+            recipients: recipients_for_action(&op_name, meta),
+            draft: body_draft,
+            provider_ops: vec![provider_op],
+            citations: vec![mail_id.to_owned()],
+            reasoning_summary: action.rationale,
+            undo_plan: undo_plan_for_action(&op_name),
+            expires_at_unix: None,
+            feedback_state: FeedbackState::Unreviewed,
+        }),
+    }
+}
+
+fn provider_op_for_action(
+    action: &crate::recommendations::RecommendedAction,
+    mail_id: &str,
+    meta: &RecommendationMailMeta,
+) -> ProviderOpPlan {
+    let op = match action.kind {
+        crate::recommendations::RecommendedActionKind::Reply => "send_reply",
+        crate::recommendations::RecommendedActionKind::ReplyAll => "send_reply_all",
+        crate::recommendations::RecommendedActionKind::Decline => "send_reply",
+        crate::recommendations::RecommendedActionKind::AcceptMeeting => "accept_meeting",
+        crate::recommendations::RecommendedActionKind::ProposeTime => "propose_time",
+        crate::recommendations::RecommendedActionKind::Archive => "archive",
+        crate::recommendations::RecommendedActionKind::Snooze => "snooze",
+        crate::recommendations::RecommendedActionKind::Unsubscribe => "unsubscribe",
+        crate::recommendations::RecommendedActionKind::ForwardTo => "forward_to_contact",
+        crate::recommendations::RecommendedActionKind::MarkDone => "mark_read",
+    }
+    .to_owned();
+    let mut payload = serde_json::json!({
+        "message_id": mail_id,
+        "thread_id": meta.thread_id,
+        "subject": meta.subject,
+        "to": meta.from_address,
+        "body": action.body_draft,
+    });
+    if let Some(calendar_payload) = &action.calendar_payload {
+        payload["calendar_payload"] = serde_json::to_value(calendar_payload).unwrap_or(Value::Null);
+    }
+    ProviderOpPlan {
+        provider: "mail".to_owned(),
+        op,
+        payload,
+    }
+}
+
+fn risk_for_provider_op(op: &str) -> ActionRisk {
+    match op {
+        "archive" | "mark_read" | "snooze" => ActionRisk::Low,
+        "unsubscribe" | "propose_time" | "accept_meeting" | "schedule_meeting"
+        | "decline_meeting" => ActionRisk::Medium,
+        "send_reply" | "send_reply_all" | "forward_to_contact" => ActionRisk::High,
+        _ => ActionRisk::Medium,
+    }
+}
+
+fn requires_approval(op: &str) -> bool {
+    matches!(
+        op,
+        "send_reply"
+            | "send_reply_all"
+            | "forward_to_contact"
+            | "unsubscribe"
+            | "propose_time"
+            | "accept_meeting"
+            | "schedule_meeting"
+            | "decline_meeting"
+    )
+}
+
+fn recipients_for_action(op: &str, meta: &RecommendationMailMeta) -> Vec<String> {
+    if matches!(
+        op,
+        "send_reply" | "send_reply_all" | "forward_to_contact" | "propose_time" | "decline_meeting"
+    ) {
+        vec![meta.from_address.clone()]
+    } else {
+        Vec::new()
+    }
+}
+
+fn undo_plan_for_action(op: &str) -> Option<UndoPlan> {
+    match op {
+        "archive" | "mark_read" | "snooze" => Some(UndoPlan {
+            available: true,
+            description: "Can be reversed while the local provider action is still queued."
+                .to_owned(),
+        }),
+        "unsubscribe" => Some(UndoPlan {
+            available: false,
+            description: "Unsubscribe requests cannot be reliably undone once accepted upstream."
+                .to_owned(),
+        }),
+        _ => None,
     }
 }
 
@@ -408,12 +699,13 @@ async fn attach_recommended_actions(
 async fn build_atomize_ctx(
     pool: &sqlx::SqlitePool,
     now_unix: i64,
+    cap_per_bucket: u32,
 ) -> mezaam_briefings::passes::atomize::AtomizeContext {
     use mezaam_briefings::passes::atomize::{AtomizeContext, RelationshipTier};
     let mut ctx = AtomizeContext {
         relationships: Default::default(),
         open_thread_ids: Default::default(),
-        cap_per_bucket: 50,
+        cap_per_bucket,
         force_day_bucket: false,
         tz_offset_secs: 0,
     };
@@ -427,6 +719,25 @@ async fn build_atomize_ctx(
     }
     if let Ok(set) = crate::memory_doc::open_thread_ids(pool, now_unix).await {
         ctx.open_thread_ids = set;
+    }
+    if let Ok(doc) = crate::memory_doc::build(pool, now_unix).await {
+        let _ = sqlx::query(
+            r"INSERT INTO cached_doc (kind, version, markdown, generated_at_unix, inputs_hash)
+              VALUES ('memory', ?, ?, ?, ?)
+              ON CONFLICT(kind, version) DO UPDATE SET
+                markdown = excluded.markdown,
+                generated_at_unix = excluded.generated_at_unix,
+                inputs_hash = excluded.inputs_hash",
+        )
+        .bind(now_unix)
+        .bind(doc.markdown)
+        .bind(doc.generated_at_unix)
+        .bind(format!(
+            "active:{}:open:{}:closed:{}",
+            doc.active_count, doc.open_ask_count, doc.recently_closed_count
+        ))
+        .execute(pool)
+        .await;
     }
     ctx
 }
@@ -769,4 +1080,60 @@ fn now_unix() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta() -> RecommendationMailMeta {
+        RecommendationMailMeta {
+            thread_id: "thread-1".to_owned(),
+            subject: "Planning".to_owned(),
+            body_preview: "Can you make Tuesday?".to_owned(),
+            from_address: "ada@example.com".to_owned(),
+            is_bulk: false,
+            has_unsubscribe_url: false,
+            responder_count: 1,
+        }
+    }
+
+    #[test]
+    fn provider_op_preserves_calendar_payload() {
+        let action = crate::recommendations::RecommendedAction {
+            kind: crate::recommendations::RecommendedActionKind::AcceptMeeting,
+            verb_label: "Accept invite from Ada".to_owned(),
+            body_draft: Some("Ada, locked in.".to_owned()),
+            rationale: "Known peer sent a concrete invite.".to_owned(),
+            confidence: crate::recommendations::Confidence::High,
+            calendar_payload: Some(crate::recommendations::CalendarPayload {
+                summary: "Planning".to_owned(),
+                description: Some("Roadmap sync".to_owned()),
+                location: Some("Meet".to_owned()),
+                start_unix: 1_777_125_600,
+                end_unix: 1_777_129_200,
+                organizer_email: Some("ada@example.com".to_owned()),
+                attendees: vec!["me@example.com".to_owned(), "ada@example.com".to_owned()],
+                source_ical_uid: Some("uid-abc@example.com".to_owned()),
+            }),
+        };
+
+        let provider_op = provider_op_for_action(&action, "msg-1", &meta());
+
+        assert_eq!(provider_op.op, "accept_meeting");
+        assert_eq!(
+            provider_op
+                .payload
+                .pointer("/calendar_payload/source_ical_uid")
+                .and_then(Value::as_str),
+            Some("uid-abc@example.com")
+        );
+        assert_eq!(
+            provider_op
+                .payload
+                .pointer("/calendar_payload/attendees/1")
+                .and_then(Value::as_str),
+            Some("ada@example.com")
+        );
+    }
 }

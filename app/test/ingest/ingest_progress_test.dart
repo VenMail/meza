@@ -12,8 +12,8 @@ void main() {
 
   testWidgets('running batch uses "reading through quietly"',
       (tester) async {
-    await tester.pumpWidget(_host(IngestProgressScreen(
-      batches: const [
+    await tester.pumpWidget(_host(const IngestProgressScreen(
+      batches: [
         IngestBatchView(
           batchId: 'a',
           channel: 'gmail',
@@ -28,8 +28,8 @@ void main() {
   });
 
   testWidgets('failed state stays warm (never "failed")', (tester) async {
-    await tester.pumpWidget(_host(IngestProgressScreen(
-      batches: const [
+    await tester.pumpWidget(_host(const IngestProgressScreen(
+      batches: [
         IngestBatchView(
           batchId: 'a',
           channel: 'wa_export',
@@ -42,8 +42,8 @@ void main() {
   });
 
   testWidgets('unknown-total falls back to indeterminate bar', (tester) async {
-    await tester.pumpWidget(_host(IngestProgressScreen(
-      batches: const [
+    await tester.pumpWidget(_host(const IngestProgressScreen(
+      batches: [
         IngestBatchView(
           batchId: 'a',
           channel: 'photo_library',
@@ -59,8 +59,8 @@ void main() {
   });
 
   testWidgets('never cites item counts or percentages', (tester) async {
-    await tester.pumpWidget(_host(IngestProgressScreen(
-      batches: const [
+    await tester.pumpWidget(_host(const IngestProgressScreen(
+      batches: [
         IngestBatchView(
           batchId: 'a',
           channel: 'gmail',

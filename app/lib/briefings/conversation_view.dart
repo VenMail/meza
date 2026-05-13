@@ -149,7 +149,7 @@ class _ConversationViewState extends State<ConversationView> {
       appBar: AppBar(
         backgroundColor: MezaColors.surfaceVoid,
         elevation: 0,
-        iconTheme: IconThemeData(color: MezaColors.inkPrimary),
+        iconTheme: const IconThemeData(color: MezaColors.inkPrimary),
         title: Text(
           widget.subject.isEmpty ? '(no subject)' : widget.subject,
           maxLines: 1,
@@ -590,7 +590,7 @@ class _SendButton extends StatelessWidget {
                 height: 16,
                 child: CircularProgressIndicator(strokeWidth: 1.6),
               )
-            : Icon(Icons.arrow_upward, size: 20, color: MezaColors.surfaceVoid),
+            : const Icon(Icons.arrow_upward, size: 20, color: MezaColors.surfaceVoid),
       ),
     );
   }

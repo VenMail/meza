@@ -37,7 +37,7 @@ use std::env;
 use axum::{
     extract::{Query, State},
     http::StatusCode,
-    response::{IntoResponse, Redirect},
+    response::IntoResponse,
     Json,
 };
 use serde::{Deserialize, Serialize};
@@ -47,16 +47,15 @@ use thiserror::Error;
 /// resolved at runtime because Google does not rotate these URLs.
 const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
+const GOOGLE_USERINFO_ENDPOINT: &str = "https://openidconnect.googleapis.com/v1/userinfo";
 
-/// Mail scope — full `https://mail.google.com/` so IMAP XOAUTH2 works.
-/// `email` + `profile` so we can identify the account without a second
-/// round-trip. `calendar.events` so the recommendations engine can
-/// insert calendar events on accepted invites and proposed times. The
-/// scope is added at the same OAuth client as Gmail so a single
-/// re-consent covers both surfaces; users who previously authorised
-/// without it land on the consent screen on next refresh and grant.
-/// `offline` so we get a refresh_token on first consent.
-const GOOGLE_SCOPES: &str = "https://mail.google.com/ \
+/// `openid email profile` makes this an OIDC authorization request so
+/// Google's token response includes an `id_token` with the user's email.
+/// The Gmail scope grants message read/apply access; calendar.events lets
+/// the recommendations engine insert calendar events on accepted invites.
+/// `offline` is requested with `access_type=offline` in the authorize URL.
+const GOOGLE_SCOPES: &str = "openid email profile \
+                             https://mail.google.com/ \
                              https://www.googleapis.com/auth/calendar.events \
                              https://www.googleapis.com/auth/userinfo.email \
                              https://www.googleapis.com/auth/userinfo.profile";
@@ -252,6 +251,11 @@ struct GoogleTokenResponse {
     id_token: Option<String>,
 }
 
+#[derive(Debug, Deserialize)]
+struct GoogleUserinfoResponse {
+    email: Option<String>,
+}
+
 /// `POST /v1/oauth/google/exchange`
 ///
 /// Exchanges the one-time auth `code` from Google for an access token +
@@ -298,7 +302,10 @@ pub async fn handle_exchange(
             "Google did not return a refresh_token — retry with prompt=consent".into(),
         )
     })?;
-    let email = tokens.id_token.as_deref().and_then(extract_email_claim);
+    let email = match tokens.id_token.as_deref().and_then(extract_email_claim) {
+        Some(email) => Some(email),
+        None => fetch_userinfo_email(&state.client, &tokens.access_token).await,
+    };
 
     Ok(Json(ExchangeResponse {
         access_token: tokens.access_token,
@@ -390,6 +397,21 @@ fn extract_email_claim(id_token: &str) -> Option<String> {
     v.get("email")?.as_str().map(str::to_owned)
 }
 
+async fn fetch_userinfo_email(client: &reqwest::Client, access_token: &str) -> Option<String> {
+    let resp = client
+        .get(GOOGLE_USERINFO_ENDPOINT)
+        .bearer_auth(access_token)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json::<GoogleUserinfoResponse>()
+        .await
+        .ok()?;
+    resp.email.filter(|email| !email.trim().is_empty())
+}
+
 fn base64_url_decode(s: &str) -> Option<Vec<u8>> {
     use base64::Engine as _;
     base64::engine::general_purpose::URL_SAFE_NO_PAD
@@ -467,9 +489,6 @@ pub async fn handle_callback(
             ("error", err.clone())
         } else if let Some(code) = &q.code {
             pairs.append_pair("code", code);
-            if let Some(state) = &q.state {
-                pairs.append_pair("state", state);
-            }
             ("code", code.clone())
         } else {
             pairs.append_pair("error", "no_code");
@@ -479,6 +498,9 @@ pub async fn handle_callback(
             );
             ("error", "no_code".to_owned())
         };
+        if let Some(state) = &q.state {
+            pairs.append_pair("state", state);
+        }
         drop(pairs);
         kv
     };
@@ -490,6 +512,7 @@ pub async fn handle_callback(
     // hard-coded server-side string so it does not need escaping.
     let val_js = serde_json::to_string(val.as_str()).unwrap_or_else(|_| "\"\"".to_owned());
     let deep_js = serde_json::to_string(&deep.to_string()).unwrap_or_else(|_| "\"\"".to_owned());
+    let state_js = serde_json::to_string(&q.state).unwrap_or_else(|_| "null".to_owned());
 
     let html = format!(
         r#"<!DOCTYPE html>
@@ -505,6 +528,10 @@ a{{color:#ff8a3d;}}</style></head>
 (function(){{
   var msg    = {{type:"meza-oauth"}};
   msg["{key}"] = {val};
+  var state  = {state};
+  if (state !== null) {{
+    msg["state"] = state;
+  }}
   var deep   = {deep};
   function showLink(prefix){{
     // Programmatic DOM construction so the deep-link URL never round-
@@ -536,6 +563,7 @@ a{{color:#ff8a3d;}}</style></head>
 </html>"#,
         key = key,
         val = val_js,
+        state = state_js,
         deep = deep_js,
     );
 

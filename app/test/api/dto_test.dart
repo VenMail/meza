@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mezaam/api/dto.dart';
+import 'package:mezaam/api/gateway_client.dart';
 
 void main() {
   group('Draft.fromJson', () {
@@ -90,6 +91,56 @@ void main() {
       });
       final back = ClosenessScore.fromJson(s.toJson());
       expect(back.value, closeTo(0.82, 1e-6));
+    });
+  });
+
+  group('GatewayUnderstandingEntity', () {
+    test('parses durable relationship-memory rows', () {
+      final entity = GatewayUnderstandingEntity.fromJson(<String, dynamic>{
+        'id': 'fact_1',
+        'entity_type': 'memory_fact',
+        'subject_key': 'rel_hash',
+        'title': 'note',
+        'body': 'Prefers concise replies.',
+        'attributes_json': <String, dynamic>{'label': 'note'},
+        'source_message_id': 'm1',
+        'source_thread_id': 't1',
+        'citations': <Map<String, dynamic>>[
+          <String, dynamic>{'message_id': 'm1'}
+        ],
+        'provenance_json': <String, dynamic>{'source': 'test'},
+        'confidence': 0.91,
+        'status': 'active',
+        'created_at_unix': 100,
+        'updated_at_unix': 120,
+        'last_seen_unix': 120,
+      });
+
+      expect(entity.id, 'fact_1');
+      expect(entity.attributesJson['label'], 'note');
+      expect(entity.citations.single['message_id'], 'm1');
+      expect(entity.updatedAt.millisecondsSinceEpoch, 120000);
+    });
+  });
+
+  group('GatewayUnderstandingCorrection', () {
+    test('parses correction history rows', () {
+      final correction =
+          GatewayUnderstandingCorrection.fromJson(<String, dynamic>{
+        'id': 'corr_1',
+        'entity_id': 'fact_1',
+        'correction_type': 'edit',
+        'before_json': <String, dynamic>{'body': 'Old fact'},
+        'after_json': <String, dynamic>{'body': 'New fact'},
+        'note': 'user clarified',
+        'created_at_unix': 130,
+      });
+
+      expect(correction.id, 'corr_1');
+      expect(correction.entityId, 'fact_1');
+      expect(correction.beforeJson['body'], 'Old fact');
+      expect(correction.afterJson['body'], 'New fact');
+      expect(correction.createdAt.millisecondsSinceEpoch, 130000);
     });
   });
 }

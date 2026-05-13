@@ -21,8 +21,8 @@
 use async_trait::async_trait;
 
 use crate::soul::{
-    CommunicationStyle, CommunicationTheme, ContactDirection, IdentitySummary,
-    RelationshipSummary, RelationshipType, ResponseSpeed, SoulProfile,
+    CommunicationStyle, CommunicationTheme, ContactDirection, IdentitySummary, RelationshipSummary,
+    RelationshipType, ResponseSpeed, SoulProfile,
 };
 use crate::types::AccountId;
 use mezaam_proto::UserId;
@@ -194,7 +194,14 @@ pub async fn infer(
 
     let prompt = build_prompt(signals, contacts);
     let raw = llm.infer(&prompt).await?;
-    parse_soul(user_id, account_id, contacts, &raw, now_unix, previous_version + 1)
+    parse_soul(
+        user_id,
+        account_id,
+        contacts,
+        &raw,
+        now_unix,
+        previous_version + 1,
+    )
 }
 
 fn parse_soul(
@@ -235,8 +242,14 @@ fn parse_soul(
 
 fn parse_identity(v: &serde_json::Value) -> IdentitySummary {
     IdentitySummary {
-        role_hint: v["role_hint"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
-        industry_hint: v["industry_hint"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
+        role_hint: v["role_hint"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        industry_hint: v["industry_hint"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
         communication_style: match v["communication_style"].as_str() {
             Some("terse") => CommunicationStyle::Terse,
             Some("formal") => CommunicationStyle::Formal,
@@ -267,9 +280,17 @@ fn parse_themes(v: &serde_json::Value) -> Vec<CommunicationTheme> {
             let fraction = item["fraction"].as_f64().unwrap_or(0.0) as f32;
             let examples = item["examples"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|s| s.as_str().map(str::to_string))
+                        .collect()
+                })
                 .unwrap_or_default();
-            Some(CommunicationTheme { label, fraction, examples })
+            Some(CommunicationTheme {
+                label,
+                fraction,
+                examples,
+            })
         })
         .collect()
 }
@@ -317,13 +338,14 @@ fn parse_relationships(
 
             let recurring_topics = item["recurring_topics"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|s| s.as_str().map(str::to_string))
+                        .collect()
+                })
                 .unwrap_or_default();
 
-            let characterisation = item["characterisation"]
-                .as_str()
-                .unwrap_or("")
-                .to_string();
+            let characterisation = item["characterisation"].as_str().unwrap_or("").to_string();
 
             Some(RelationshipSummary {
                 contact_id,
@@ -399,9 +421,15 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(soul.identity.role_hint.as_deref(), Some("Founder at B2B SaaS"));
+        assert_eq!(
+            soul.identity.role_hint.as_deref(),
+            Some("Founder at B2B SaaS")
+        );
         assert_eq!(soul.outreach_patterns.len(), 1);
-        assert_eq!(soul.relationships[0].relationship_type, RelationshipType::Investor);
+        assert_eq!(
+            soul.relationships[0].relationship_type,
+            RelationshipType::Investor
+        );
         // Closeness from contacts slice (0.72), not LLM value (0.5).
         assert!((soul.relationships[0].closeness - 0.72).abs() < 0.01);
         assert_eq!(soul.version, 1);

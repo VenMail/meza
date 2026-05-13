@@ -40,10 +40,10 @@ const PII_MARKERS: &[&str] = &[
     // tokens. The real filter is the curator's eyeballs plus on-device
     // redaction; this is here to make the write path fail closed on
     // obvious mistakes.
-    "@",             // email-like
-    "+1",            // phone-like (conservative; curators know to skip this marker)
-    "http://",       // URL
-    "https://",      // URL
+    "@",        // email-like
+    "+1",       // phone-like (conservative; curators know to skip this marker)
+    "http://",  // URL
+    "https://", // URL
 ];
 
 #[async_trait]

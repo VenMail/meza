@@ -54,10 +54,10 @@ class _VenmailSignInSheetState extends State<_VenmailSignInSheet> {
   _Step _step = _Step.email;
 
   final _emailCtrl = TextEditingController();
-  final _otpCtrl   = TextEditingController();
-  final _emailKey  = GlobalKey<FormState>();
+  final _otpCtrl = TextEditingController();
+  final _emailKey = GlobalKey<FormState>();
 
-  bool   _busy   = false;
+  bool _busy = false;
   String? _error;
 
   @override
@@ -69,19 +69,45 @@ class _VenmailSignInSheetState extends State<_VenmailSignInSheet> {
 
   Future<void> _sendCode() async {
     if (!(_emailKey.currentState?.validate() ?? false)) return;
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
 
-    final ok = await widget.gateway.venMailRequestOtp(
-      email: _emailCtrl.text.trim(),
-    );
+    try {
+      final ok = await widget.gateway.venMailRequestOtp(
+        email: _emailCtrl.text.trim(),
+      );
 
-    if (!mounted) return;
-    if (ok) {
-      setState(() { _busy = false; _step = _Step.otp; });
-    } else {
+      if (!mounted) return;
+      if (ok) {
+        setState(() {
+          _busy = false;
+          _step = _Step.otp;
+        });
+      } else {
+        setState(() {
+          _busy = false;
+          _error = 'No Venmail account found for that email.';
+        });
+      }
+    } on GatewayException catch (e) {
+      if (!mounted) return;
+      final message = e.status == 404
+          ? 'No Venmail account found for that email.'
+          : e.status == 0
+              ? 'Could not reach Venmail. Check the backend connection and try again.'
+              : 'Venmail sign-in is unavailable right now. Try again in a moment.';
       setState(() {
         _busy = false;
-        _error = 'No Venmail account found for that email.';
+        _error = message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error =
+            'Venmail sign-in is unavailable right now. Try again in a moment.';
       });
     }
   }
@@ -90,7 +116,10 @@ class _VenmailSignInSheetState extends State<_VenmailSignInSheet> {
     final otp = _otpCtrl.text.trim();
     if (otp.length != 6) return;
 
-    setState(() { _busy = true; _error = null; });
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
 
     final tokens = await widget.gateway.venMailVerifyOtp(
       email: _emailCtrl.text.trim(),
@@ -154,7 +183,8 @@ class _VenmailSignInSheetState extends State<_VenmailSignInSheet> {
           const SizedBox(height: 8),
           Text(
             'Enter your Venmail email. We\'ll send a one-time code.',
-            style: MezaTypography.bodyLarge.copyWith(color: MezaColors.inkMuted),
+            style:
+                MezaTypography.bodyLarge.copyWith(color: MezaColors.inkMuted),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 24),
@@ -166,10 +196,10 @@ class _VenmailSignInSheetState extends State<_VenmailSignInSheet> {
             onFieldSubmitted: (_) => _busy ? null : _sendCode(),
             autocorrect: false,
             enableSuggestions: false,
-            style: MezaTypography.bodyLarge.copyWith(color: MezaColors.inkPrimary),
-            validator: (v) => (v == null || !v.contains('@'))
-                ? 'Enter a valid email'
-                : null,
+            style:
+                MezaTypography.bodyLarge.copyWith(color: MezaColors.inkPrimary),
+            validator: (v) =>
+                (v == null || !v.contains('@')) ? 'Enter a valid email' : null,
             decoration: InputDecoration(
               labelText: 'Venmail email',
               filled: true,
@@ -210,7 +240,8 @@ class _VenmailSignInSheetState extends State<_VenmailSignInSheet> {
                 ? const SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white),
                   )
                 : Text(
                     'Send Code',
@@ -223,7 +254,8 @@ class _VenmailSignInSheetState extends State<_VenmailSignInSheet> {
             onPressed: () => Navigator.of(context).pop(null),
             child: Text(
               'Cancel',
-              style: MezaTypography.bodyLarge.copyWith(color: MezaColors.inkMuted),
+              style:
+                  MezaTypography.bodyLarge.copyWith(color: MezaColors.inkMuted),
             ),
           ),
         ],
@@ -305,7 +337,8 @@ class _VenmailSignInSheetState extends State<_VenmailSignInSheet> {
               ? const SizedBox(
                   width: 20,
                   height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
                 )
               : Text(
                   'Verify',
@@ -320,16 +353,19 @@ class _VenmailSignInSheetState extends State<_VenmailSignInSheet> {
           children: [
             Text(
               "Didn't get it? ",
-              style: MezaTypography.bodyLarge.copyWith(color: MezaColors.inkMuted),
+              style:
+                  MezaTypography.bodyLarge.copyWith(color: MezaColors.inkMuted),
             ),
             TextButton(
-              onPressed: _busy ? null : () {
-                setState(() {
-                  _step = _Step.email;
-                  _otpCtrl.clear();
-                  _error = null;
-                });
-              },
+              onPressed: _busy
+                  ? null
+                  : () {
+                      setState(() {
+                        _step = _Step.email;
+                        _otpCtrl.clear();
+                        _error = null;
+                      });
+                    },
               child: Text(
                 'Resend',
                 style: MezaTypography.bodyLarge.copyWith(
@@ -343,7 +379,8 @@ class _VenmailSignInSheetState extends State<_VenmailSignInSheet> {
           onPressed: () => Navigator.of(context).pop(null),
           child: Text(
             'Cancel',
-            style: MezaTypography.bodyLarge.copyWith(color: MezaColors.inkMuted),
+            style:
+                MezaTypography.bodyLarge.copyWith(color: MezaColors.inkMuted),
           ),
         ),
       ],

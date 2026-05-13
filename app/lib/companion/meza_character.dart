@@ -832,17 +832,16 @@ class _MezaCharacterState extends State<MezaCharacter>
 // for reference). All call-sites stay the same.
 
 class _RiveInputs {
-  _RiveInputs({
-    this.mood,
-    this.viseme,
-    this.tuck,
-    this.speaking,
-    this.intensity,
-    this.lookX,
-    this.lookY,
-    this.blink,
-    this.react,
-  });
+  _RiveInputs()
+      : mood = null,
+        viseme = null,
+        tuck = null,
+        speaking = null,
+        intensity = null,
+        lookX = null,
+        lookY = null,
+        blink = null,
+        react = null;
   final _StubNumber? mood;
   final _StubNumber? viseme;
   final _StubNumber? tuck;

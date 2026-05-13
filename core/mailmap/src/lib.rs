@@ -40,7 +40,9 @@ pub use soul::{
     CommunicationStyle, CommunicationTheme, ContactDirection, IdentitySummary, RelationshipSummary,
     RelationshipType, ResponseSpeed, SoulProfile,
 };
-pub use soul_builder::{infer as infer_soul, ContactSignal, SoulBuilderError, SoulLlm, ThreadSignal};
+pub use soul_builder::{
+    infer as infer_soul, ContactSignal, SoulBuilderError, SoulLlm, ThreadSignal,
+};
 pub use types::{
     AccountId, ContactState, FollowUpNeeded, InboxCareerSignal, InboxHealth, MailMemoryMap,
     PendingThread, Urgency,

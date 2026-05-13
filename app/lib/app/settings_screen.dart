@@ -12,12 +12,15 @@ class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
     this.onForgetAll,
+    this.onDisconnectMail,
     this.onRecoverySetupSubmit,
     this.onConnectCalendar,
   });
 
   final VoidCallback? onForgetAll;
+  final VoidCallback? onDisconnectMail;
   final ValueChanged<RecoverySetupResult>? onRecoverySetupSubmit;
+
   /// Called when the user taps "Connect calendar". Hosts wire this to
   /// the Google OAuth re-consent flow (the existing client already
   /// includes the `calendar.events` scope; this just retriggers the
@@ -34,35 +37,43 @@ class SettingsScreen extends StatelessWidget {
         elevation: 0,
         title: Text(
           'settings',
-          style: MezaTypography.titleLarge.copyWith(color: MezaColors.inkPrimary),
+          style:
+              MezaTypography.titleLarge.copyWith(color: MezaColors.inkPrimary),
         ),
         iconTheme: const IconThemeData(color: MezaColors.inkMuted),
       ),
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
         children: [
-          _SectionTitle(text: 'recovery'),
+          const _SectionTitle(text: 'recovery'),
           _SettingsTile(
             icon: Icons.vpn_key_outlined,
             title: 'set up recovery',
             body: 'trusted contacts + a short memory quiz so you can get back '
-                "in if you ever lose this device. no seed phrases, no passwords.",
+                'in if you ever lose this device. no seed phrases, no passwords.',
             onTap: () => _openRecoverySetup(context),
           ),
           const SizedBox(height: 24),
-          _SectionTitle(text: 'connections'),
+          const _SectionTitle(text: 'connections'),
           _SettingsTile(
             icon: Icons.event_outlined,
             title: 'connect calendar',
-            body:
-                'lets Meza put accepted invites and proposed times on your '
+            body: 'lets Meza put accepted invites and proposed times on your '
                 'Google Calendar. uses the same Google account that already '
                 "powers your inbox — you'll see one consent screen and "
                 'you can disconnect any time.',
             onTap: () => _connectCalendar(context),
           ),
+          _SettingsTile(
+            icon: Icons.link_off_outlined,
+            title: 'disconnect mail',
+            body: 'stops server sync, removes provider tokens, and clears the '
+                'mail cache on this device. you can connect again later.',
+            danger: true,
+            onTap: () => _confirmDisconnectMail(context),
+          ),
           const SizedBox(height: 24),
-          _SectionTitle(text: 'your data'),
+          const _SectionTitle(text: 'your data'),
           _SettingsTile(
             icon: Icons.download_outlined,
             title: 'take a copy of your data',
@@ -74,17 +85,17 @@ class SettingsScreen extends StatelessWidget {
             icon: Icons.delete_forever_outlined,
             title: 'forget everything',
             body:
-                "gone means gone. every memory, every draft, every connection "
+                'gone means gone. every memory, every draft, every connection '
                 'we hold — removed. you will be asked to confirm.',
             danger: true,
             onTap: () => _confirmForgetAll(context),
           ),
           const SizedBox(height: 24),
-          _SectionTitle(text: 'about'),
+          const _SectionTitle(text: 'about'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
             child: Text(
-              "Meza stays close to the people you love. nothing here is gamified "
+              'Meza stays close to the people you love. nothing here is gamified '
               'or sold. the code that runs this is open-source to anyone we invite to review.',
               style: MezaTypography.bodySmall.copyWith(
                 color: MezaColors.inkMuted,
@@ -99,7 +110,7 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _openRecoverySetup(BuildContext context) async {
     final result = await Navigator.of(context).push<RecoverySetupResult?>(
       MaterialPageRoute<RecoverySetupResult?>(
-        builder: (_) => RecoverySetupScreen(),
+        builder: (_) => const RecoverySetupScreen(),
       ),
     );
     if (result != null) {
@@ -118,6 +129,41 @@ class SettingsScreen extends StatelessWidget {
       context,
       'opening Google… approve calendar access on the next screen.',
     );
+  }
+
+  Future<void> _confirmDisconnectMail(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: MezaColors.surfaceRaised,
+        title: Text(
+          'disconnect mail?',
+          style: MezaTypography.titleMedium.copyWith(
+            color: MezaColors.inkPrimary,
+          ),
+        ),
+        content: Text(
+          'Meza will stop syncing your mailbox, remove server-held provider '
+          'tokens, and clear cached mail from this device.',
+          style: MezaTypography.bodyMedium.copyWith(
+            color: MezaColors.inkMuted,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('not yet'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('disconnect'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      onDisconnectMail?.call();
+    }
   }
 
   Future<void> _confirmForgetAll(BuildContext context) async {
@@ -251,9 +297,9 @@ class _ForgetAllDialogState extends State<_ForgetAllDialog> {
             ),
             const SizedBox(height: 12),
             Text(
-              "this is not reversible. every memory, every draft, every "
+              'this is not reversible. every memory, every draft, every '
               "connection meza holds for you — gone. the server's copies "
-              "too.",
+              'too.',
               style: MezaTypography.bodyMedium.copyWith(
                 color: MezaColors.inkMuted,
               ),

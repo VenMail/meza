@@ -2,17 +2,23 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 import 'api/dto.dart';
 import 'api/gateway_client.dart';
 import 'api/providers.dart';
 import 'app/app_shell.dart';
-import 'audio/audio_session_config.dart';
 import 'app/failure_banner.dart';
+import 'audio/audio_session_config.dart';
 import 'briefings/briefing_model.dart';
 import 'design/tokens.dart';
 import 'digest/digest_model.dart';
+import 'mail/gateway_mail_api.dart';
+import 'mail/mail_cache_crypto.dart';
+import 'mail/mail_store.dart';
 import 'mail/oauth_google_client.dart';
+import 'mail/sync_engine.dart';
 import 'mail/token_store.dart';
 import 'notifications/mail_notifications.dart';
 import 'onboarding/briefing_intro.dart';
@@ -21,6 +27,9 @@ import 'onboarding/imap_connect.dart';
 import 'onboarding/onboarding_flow.dart';
 import 'onboarding/venmail_signin.dart';
 import 'outreach/first_contact_dialog.dart';
+import 'tts/meza_tts.dart';
+import 'tts/web_pcm_player_stub.dart'
+    if (dart.library.html) 'tts/web_pcm_player_web.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,7 +58,10 @@ class MezaamApp extends StatelessWidget {
         scaffoldBackgroundColor: MezaColors.surfaceVoid,
         textTheme: MezaTypography.textTheme,
       ),
-      builder: (context, child) => MezaTheme(child: child ?? const SizedBox()),
+      builder: (context, child) => Listener(
+        onPointerDown: (_) => primeWebPcmAudio(),
+        child: MezaTheme(child: child ?? const SizedBox()),
+      ),
       home: const _Entry(),
     );
   }
@@ -65,7 +77,7 @@ class _Entry extends ConsumerStatefulWidget {
 
 enum _Stage { onboarding, firstMoment, shell }
 
-class _EntryState extends ConsumerState<_Entry> {
+class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
   _Stage _stage = _Stage.onboarding;
   VoicePalette? _voice;
   String _name = '';
@@ -77,7 +89,9 @@ class _EntryState extends ConsumerState<_Entry> {
   NudgeCandidate? _nudge;
   String _nudgeHandle = '';
   FailureBannerKind? _failure;
-  final String _userId = _mintDevUserId();
+  String _userId = '';
+  Timer? _mailSyncTimer;
+  bool _mailSyncInFlight = false;
 
   /// Cached access token — set after Gmail sign-in so the briefing fetch
   /// can pass it to the gateway for real email data.
@@ -100,12 +114,197 @@ class _EntryState extends ConsumerState<_Entry> {
   DateTime? _briefingCachedAt;
   Future<BriefingSet?>? _briefingInFlight;
   static const _briefingTtl = Duration(minutes: 15);
+  static const _stableUserIdKey = 'meza.user.id';
+  static const _stableUserNameKey = 'meza.user.name';
+  static const _stableVoiceKey = 'meza.user.voice';
+  static const _onboardingDoneKey = 'meza.onboarding.done';
 
-  static String _mintDevUserId() {
-    // Dev-only: the production path mints via platform secure-random
-    // plus attestation. This is deterministic-per-launch.
-    final now = DateTime.now().microsecondsSinceEpoch;
-    return 'dev-${now.toRadixString(16)}';
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_loadStableUserId());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _mailSyncTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_runMailSyncCycle(triggerGateway: true));
+    }
+  }
+
+  static String _mintUserId() {
+    return 'user-${const Uuid().v4()}';
+  }
+
+  static VoicePalette _voiceFromIdentifier(String? id) {
+    if (id == VoicePalette.voiceB.identifier) {
+      return VoicePalette.voiceB;
+    }
+    return VoicePalette.voiceA;
+  }
+
+  Future<void> _loadStableUserId() async {
+    final prefs = await SharedPreferences.getInstance();
+    var id = prefs.getString(_stableUserIdKey);
+    if (id == null || id.isEmpty) {
+      id = _mintUserId();
+      await prefs.setString(_stableUserIdKey, id);
+    }
+    final savedName = prefs.getString(_stableUserNameKey) ?? '';
+    final savedVoice = _voiceFromIdentifier(prefs.getString(_stableVoiceKey));
+    final onboardingDone = prefs.getBool(_onboardingDoneKey) ?? false;
+    final tokenStore = await TokenStore.open();
+    final hasStoredGoogleAccount =
+        (tokenStore.readRefreshToken()?.isNotEmpty ?? false) &&
+            (tokenStore.readEmail()?.isNotEmpty ?? false);
+    if (!mounted) return;
+    setState(() {
+      _userId = id!;
+      _name = savedName;
+      _voice = savedVoice;
+      _googleAccessToken = tokenStore.readAccessToken();
+      _stage = onboardingDone ? _Stage.shell : _Stage.onboarding;
+    });
+    _mailSyncTimer?.cancel();
+    _mailSyncTimer = Timer.periodic(
+      const Duration(minutes: 5),
+      (_) => unawaited(_runMailSyncCycle(triggerGateway: false)),
+    );
+    if (onboardingDone) {
+      unawaited(_registerStoredGoogleAccount(syncNow: true));
+    } else if (hasStoredGoogleAccount) {
+      // OAuth can finish before the final onboarding CTA is tapped. Keep the
+      // mailbox registered/synced so a browser refresh does not strand the
+      // user in a "connected but empty" state.
+      unawaited(_registerStoredGoogleAccount(syncNow: true));
+    } else {
+      unawaited(_runMailSyncCycle(triggerGateway: true));
+    }
+  }
+
+  Future<bool> _registerStoredGoogleAccount({required bool syncNow}) async {
+    try {
+      if (_userId.isEmpty) return false;
+      final tokens = await TokenStore.open();
+      final refresh = tokens.readRefreshToken();
+      final email = tokens.readEmail();
+      if (refresh == null ||
+          refresh.isEmpty ||
+          email == null ||
+          email.isEmpty) {
+        return false;
+      }
+
+      final access = await _freshGoogleAccessToken();
+      _googleAccessToken = access;
+      final client = ref.read(gatewayClientProvider);
+      final account = await client.mailAccountAdd(
+        userId: _userId,
+        email: email,
+        refreshToken: refresh,
+        accessToken: access,
+      );
+      if (account == null) return false;
+
+      await _rememberMailAccount(account);
+      if (syncNow) {
+        await client.mailSyncRun(userId: _userId);
+        unawaited(client.hydrateUnderstanding(userId: _userId));
+        await _runMailSyncCycle(triggerGateway: false);
+      }
+      return true;
+    } catch (e) {
+      debugPrint('gmail account registration failed: $e');
+      return false;
+    }
+  }
+
+  Future<String?> _freshGoogleAccessToken() async {
+    final tokens = await TokenStore.open();
+    final refresh = tokens.readRefreshToken();
+    if (refresh == null || refresh.isEmpty) {
+      _googleAccessToken = tokens.readAccessToken();
+      return _googleAccessToken;
+    }
+
+    try {
+      final oauth = GoogleOauthClient(
+        gatewayBaseUrl: ref.read(gatewayBaseUrlProvider),
+      );
+      final refreshed = await oauth.refresh(refreshToken: refresh);
+      await tokens.write(
+        accessToken: refreshed.accessToken,
+        refreshToken: refreshed.refreshToken,
+        email: tokens.readEmail(),
+      );
+      _googleAccessToken = refreshed.accessToken;
+      return refreshed.accessToken;
+    } catch (e) {
+      debugPrint('google access token refresh failed: $e');
+      _googleAccessToken = tokens.readAccessToken();
+      return _googleAccessToken;
+    }
+  }
+
+  Future<void> _completeOnboarding(OnboardingResult result) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_onboardingDoneKey, true);
+    await prefs.setString(_stableUserNameKey, result.name);
+    await prefs.setString(_stableVoiceKey, result.palette.identifier);
+    if (!mounted) return;
+    setState(() {
+      _voice = result.palette;
+      _name = result.name;
+      debugPrint('onboarding done: name=$_name');
+      _stage = _Stage.shell;
+    });
+    unawaited(_registerStoredGoogleAccount(syncNow: true));
+  }
+
+  Future<void> _rememberMailAccount(Map<String, dynamic>? account) async {
+    if (account == null) return;
+    final id = account['id'] as String?;
+    final email = account['email'] as String?;
+    if (id == null || id.isEmpty || email == null || email.isEmpty) return;
+    final provider = (account['provider'] as String?) ?? 'gmail';
+    final store = await ref.read(mailStoreProvider.future);
+    await store.upsertAccount(MailAccount(
+      id: id,
+      email: email,
+      label: provider == 'gmail' ? 'Gmail' : provider.toUpperCase(),
+      provider: provider,
+    ));
+  }
+
+  Future<void> _runMailSyncCycle({required bool triggerGateway}) async {
+    if (_userId.isEmpty || _mailSyncInFlight) return;
+    _mailSyncInFlight = true;
+    try {
+      final client = ref.read(gatewayClientProvider);
+      final store = await ref.read(mailStoreProvider.future);
+      final accounts = await store.listAccounts();
+      if (accounts.isEmpty) return;
+      if (triggerGateway) {
+        await client.mailSyncRun(userId: _userId);
+        unawaited(client.hydrateUnderstanding(userId: _userId));
+      }
+      final engine = SyncEngine(store, GatewayMailApi(client, _userId));
+      for (final account in accounts) {
+        await engine.sync(account.id);
+      }
+    } catch (e) {
+      debugPrint('mail sync cycle failed: $e');
+    } finally {
+      _mailSyncInFlight = false;
+    }
   }
 
   FailureBannerKind _classifyError(Object e) {
@@ -118,7 +317,15 @@ class _EntryState extends ConsumerState<_Entry> {
 
   Future<void> _submitTurn(String text) async {
     debugPrint('user said: $text');
-    await _requestTurn(text);
+    final reply = await _requestTurn(text);
+    if (mounted && reply != null && reply.trim().isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(reply),
+          backgroundColor: MezaColors.surfaceOverlay,
+        ),
+      );
+    }
     await _refreshPending();
   }
 
@@ -138,16 +345,12 @@ class _EntryState extends ConsumerState<_Entry> {
   /// [DigestCard] objects for the digest deck sheet.
   Future<List<DigestCard>> _fetchDigest() async {
     try {
-      // Try to read the token from the store if not cached.
-      if (_googleAccessToken == null) {
-        final store = await TokenStore.open();
-        _googleAccessToken = store.readAccessToken();
-      }
+      final token = await _freshGoogleAccessToken();
       final client = ref.read(gatewayClientProvider);
       final rawCards = await client.fetchDigest(
         userId: _userId,
         greetingName: _name.isEmpty ? null : _name,
-        accessToken: _googleAccessToken,
+        accessToken: token,
       );
       return rawCards.map(DigestCard.fromJson).toList();
     } catch (e) {
@@ -161,8 +364,7 @@ class _EntryState extends ConsumerState<_Entry> {
   Future<PersonalityDoc?> _ensurePersonality() async {
     if (_personality != null) return _personality;
     if (_personalityInFlight) return null;
-    _googleAccessToken ??= (await TokenStore.open()).readAccessToken();
-    final token = _googleAccessToken;
+    final token = await _freshGoogleAccessToken();
     if (token == null || token.isEmpty) return null;
     _personalityInFlight = true;
     try {
@@ -212,8 +414,7 @@ class _EntryState extends ConsumerState<_Entry> {
 
   Future<BriefingSet?> _fetchBriefingImpl() async {
     try {
-      _googleAccessToken ??= (await TokenStore.open()).readAccessToken();
-      final token = _googleAccessToken;
+      final token = await _freshGoogleAccessToken();
       if (token == null || token.isEmpty) return null;
 
       final personality = await _ensurePersonality();
@@ -268,8 +469,18 @@ class _EntryState extends ConsumerState<_Entry> {
             // The in-app dialog already forced the user to type this.
             confirmPhrase: 'delete everything about me',
           );
+      await _clearLocalMailAndTokens(dropCacheKey: true);
+      final prefs = await SharedPreferences.getInstance();
+      final newUserId = _mintUserId();
+      await prefs.setString(_stableUserIdKey, newUserId);
+      await prefs.remove(_stableUserNameKey);
+      await prefs.remove(_stableVoiceKey);
+      await prefs.remove(_onboardingDoneKey);
       if (!mounted) return;
       setState(() {
+        _userId = newUserId;
+        _name = '';
+        _voice = VoicePalette.voiceA;
         _pendingDrafts = const <Draft>[];
         _nudge = null;
         _nudgeHandle = '';
@@ -277,6 +488,8 @@ class _EntryState extends ConsumerState<_Entry> {
         _cachedBriefing = null;
         _briefingCachedAt = null;
         _personality = null;
+        _googleAccessToken = null;
+        _stage = _Stage.onboarding;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -287,6 +500,50 @@ class _EntryState extends ConsumerState<_Entry> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _failure = _classifyError(e));
+    }
+  }
+
+  Future<void> _disconnectMail() async {
+    try {
+      await ref.read(gatewayClientProvider).mailAccountRevoke(userId: _userId);
+      await _clearLocalMailAndTokens();
+      if (!mounted) return;
+      setState(() {
+        _googleAccessToken = null;
+        _cachedBriefing = null;
+        _briefingCachedAt = null;
+        _briefingInFlight = null;
+        _personality = null;
+        _pendingDrafts = const <Draft>[];
+        _failure = null;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('mail disconnected.'),
+          backgroundColor: MezaColors.surfaceOverlay,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _failure = _classifyError(e));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('could not disconnect mail. try again.'),
+          backgroundColor: MezaColors.surfaceOverlay,
+        ),
+      );
+    }
+  }
+
+  Future<void> _clearLocalMailAndTokens({bool dropCacheKey = false}) async {
+    final tokens = await TokenStore.open();
+    await tokens.clear();
+    final store = await ref.read(mailStoreProvider.future);
+    await store.clearAllMailData();
+    if (dropCacheKey) {
+      await store.close();
+      ref.invalidate(mailStoreProvider);
+      await MailCacheCrypto.clearKey();
     }
   }
 
@@ -314,8 +571,25 @@ class _EntryState extends ConsumerState<_Entry> {
 
   @override
   Widget build(BuildContext context) {
+    if (_userId.isEmpty) {
+      return const Scaffold(
+        backgroundColor: MezaColors.surfaceVoid,
+        body: Center(
+          child: CircularProgressIndicator(
+            color: MezaColors.accentEmerald,
+            strokeWidth: 2,
+          ),
+        ),
+      );
+    }
+
     return ProviderScope(
-      overrides: [currentUserIdProvider.overrideWithValue(_userId)],
+      overrides: [
+        currentUserIdProvider.overrideWithValue(_userId),
+        mezaTtsVoiceProvider.overrideWithValue(
+          (_voice ?? VoicePalette.voiceA).identifier,
+        ),
+      ],
       child: Builder(builder: (context) {
         switch (_stage) {
           case _Stage.onboarding:
@@ -346,21 +620,11 @@ class _EntryState extends ConsumerState<_Entry> {
                       // Register the refresh token with the server-side
                       // ingester so Gmail keeps syncing into the tenant
                       // SQLite even when the device is offline.
-                      final refresh = tokens.readRefreshToken();
-                      final email = tokens.readEmail();
-                      if (refresh != null && refresh.isNotEmpty &&
-                          email != null && email.isNotEmpty) {
-                        final client = ref.read(gatewayClientProvider);
-                        final userId = ref.read(currentUserIdProvider);
-                        unawaited(
-                          client
-                              .mailAccountAdd(
-                                userId: userId,
-                                email: email,
-                                refreshToken: refresh,
-                                accessToken: _googleAccessToken,
-                              )
-                              .then((_) => client.mailSyncRun(userId: userId)),
+                      final registered =
+                          await _registerStoredGoogleAccount(syncNow: true);
+                      if (!registered) {
+                        return const MailConnectResult.failure(
+                          'Google signed in, but Meza could not register or sync this mailbox. Try again.',
                         );
                       }
                       // Kick off personality build in the background so
@@ -383,13 +647,13 @@ class _EntryState extends ConsumerState<_Entry> {
                     if (creds == null) {
                       // Explicit cancel — clear saved values
                       setState(() => _lastImapValues = null);
-                      return const MailConnectResult.failure('Sign-in cancelled.');
+                      return const MailConnectResult.failure(
+                          'Sign-in cancelled.');
                     }
                     // Preserve for next attempt (cleared on success below)
                     setState(() => _lastImapValues = creds.toInitialValues());
-                    final imapUserId = ref.read(currentUserIdProvider);
                     final ok = await gwClient.mailAccountAddImap(
-                      userId: imapUserId,
+                      userId: _userId,
                       email: creds.email,
                       host: creds.host,
                       port: creds.port,
@@ -403,13 +667,18 @@ class _EntryState extends ConsumerState<_Entry> {
                       );
                     }
                     setState(() => _lastImapValues = null);
-                    unawaited(gwClient.mailSyncRun(userId: imapUserId));
+                    await _rememberMailAccount(ok);
+                    await gwClient.mailSyncRun(userId: _userId);
+                    unawaited(gwClient.hydrateUnderstanding(userId: _userId));
+                    await _runMailSyncCycle(triggerGateway: false);
                     return MailConnectResult.success(creds.email);
                   case 'venmail':
                     final vmClient = ref.read(gatewayClientProvider);
-                    final vmResult = await showVenmailSignInSheet(context, vmClient);
+                    final vmResult =
+                        await showVenmailSignInSheet(context, vmClient);
                     if (vmResult == null) {
-                      return const MailConnectResult.failure('Sign-in cancelled.');
+                      return const MailConnectResult.failure(
+                          'Sign-in cancelled.');
                     }
                     return MailConnectResult.success(vmResult.email);
                   default:
@@ -418,12 +687,7 @@ class _EntryState extends ConsumerState<_Entry> {
                     );
                 }
               },
-              onComplete: (r) => setState(() {
-                _voice = r.palette;
-                _name = r.name;
-                debugPrint('onboarding done: name=$_name');
-                _stage = _Stage.firstMoment;
-              }),
+              onComplete: (r) => unawaited(_completeOnboarding(r)),
             );
           case _Stage.firstMoment:
             return BriefingIntro(
@@ -446,6 +710,7 @@ class _EntryState extends ConsumerState<_Entry> {
               onFetchBriefing: _fetchBriefing,
               onAskBriefing: _askBriefing,
               onForgetAll: _forgetAll,
+              onDisconnectMail: () => unawaited(_disconnectMail()),
               onNudgeAccept: (n, h) {
                 debugPrint('nudge accepted: $h');
               },

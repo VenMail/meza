@@ -39,15 +39,14 @@ pub async fn lookup(domain: &str) -> Result<AutoconfigResult, SrvError> {
     let resolver = make_resolver()?;
 
     // Prefer implicit TLS (_imaps); fall back to STARTTLS (_imap).
-    let (imap_host, imap_port, imap_security) = match srv_first(&resolver, "_imaps._tcp", domain)
-        .await
-    {
-        Ok((h, p)) => (h, p, Security::Tls),
-        Err(_) => {
-            let (h, p) = srv_first(&resolver, "_imap._tcp", domain).await?;
-            (h, p, Security::StartTls)
-        }
-    };
+    let (imap_host, imap_port, imap_security) =
+        match srv_first(&resolver, "_imaps._tcp", domain).await {
+            Ok((h, p)) => (h, p, Security::Tls),
+            Err(_) => {
+                let (h, p) = srv_first(&resolver, "_imap._tcp", domain).await?;
+                (h, p, Security::StartTls)
+            }
+        };
 
     let (smtp_host, smtp_port, smtp_security) =
         match srv_first(&resolver, "_submissions._tcp", domain).await {

@@ -183,10 +183,9 @@ impl L3UserCache for InMemoryL3Cache {
         let bucket = guard.entry(user).or_default();
         // Idempotent insert: if we already have an entry for this exact
         // text at this version, replace it (freshens TTL).
-        if let Some(existing) = bucket
-            .iter_mut()
-            .find(|e| e.normalized_text == entry.normalized_text && e.memory_version == entry.memory_version)
-        {
+        if let Some(existing) = bucket.iter_mut().find(|e| {
+            e.normalized_text == entry.normalized_text && e.memory_version == entry.memory_version
+        }) {
             *existing = entry;
         } else {
             bucket.push(entry);

@@ -190,7 +190,7 @@ mod tests {
     fn depth_and_reciprocity_clamp_out_of_range_inputs() {
         let s = Signals {
             days_since_last: Some(0.0),
-            depth_mean: 2.0,        // will clamp to 1.0
+            depth_mean: 2.0,             // will clamp to 1.0
             reciprocity_indicator: -1.0, // will clamp to 0.0
             inter_contact_gaps_days: vec![],
         };

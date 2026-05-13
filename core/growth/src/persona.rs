@@ -134,10 +134,7 @@ pub async fn classify(
 ///
 /// Called after [`classify`] so social data can upgrade a persona tier
 /// without re-querying Wikipedia.
-pub fn upgrade_with_social_signals(
-    profile: &mut PersonaProfile,
-    active_platform_count: usize,
-) {
+pub fn upgrade_with_social_signals(profile: &mut PersonaProfile, active_platform_count: usize) {
     if profile.tier == PersonaTier::Private && active_platform_count >= 2 {
         profile.tier = PersonaTier::EmergingPublic;
     }

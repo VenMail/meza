@@ -255,7 +255,9 @@ mod tests {
             topics: vec!["Lisbon".into()],
             version: 1,
         };
-        let hw = p.hotwords_for(UserId::new(), HotwordBudget::default()).await;
+        let hw = p
+            .hotwords_for(UserId::new(), HotwordBudget::default())
+            .await;
         assert_eq!(hw.words, vec!["Kemi", "Ade", "Lisbon"]);
     }
 
@@ -266,7 +268,9 @@ mod tests {
             topics: vec!["Kemi".into(), "Lisbon".into()],
             version: 0,
         };
-        let hw = p.hotwords_for(UserId::new(), HotwordBudget::default()).await;
+        let hw = p
+            .hotwords_for(UserId::new(), HotwordBudget::default())
+            .await;
         assert_eq!(hw.words, vec!["Kemi", "Lisbon"]);
     }
 
@@ -277,7 +281,9 @@ mod tests {
             topics: vec![],
             version: 42,
         };
-        let hw = p.hotwords_for(UserId::new(), HotwordBudget::default()).await;
+        let hw = p
+            .hotwords_for(UserId::new(), HotwordBudget::default())
+            .await;
         assert!(hw.words.is_empty());
         assert_eq!(hw.memory_version, 42);
     }

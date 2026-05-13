@@ -152,6 +152,17 @@ impl GdprExportBuilder {
         self
     }
 
+    /// Record a durable understanding row or its correction history.
+    pub fn add_understanding(mut self, record: serde_json::Value) -> Self {
+        if self.export.policy.include_relationships {
+            self.export.artifacts.push(ExportArtifact {
+                kind: "understanding".into(),
+                record,
+            });
+        }
+        self
+    }
+
     /// Append a custom note, e.g. deletion confirmation.
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
         self.export.notes.push(note.into());
@@ -206,11 +217,13 @@ mod tests {
             .add_consent(&grant)
             .add_memory_envelope(serde_json::json!({"id": "m1"}))
             .add_outreach_draft(serde_json::json!({"id": "d1"}))
+            .add_understanding(serde_json::json!({"id": "u1"}))
             .build();
-        assert_eq!(e.artifacts.len(), 3);
+        assert_eq!(e.artifacts.len(), 4);
         assert_eq!(e.artifacts[0].kind, "consent_grant");
         assert_eq!(e.artifacts[1].kind, "memory");
         assert_eq!(e.artifacts[2].kind, "outreach_draft");
+        assert_eq!(e.artifacts[3].kind, "understanding");
     }
 
     #[test]

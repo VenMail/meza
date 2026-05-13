@@ -59,7 +59,10 @@ pub fn parse_extraction(
     let items = match parsed {
         Ok(v) => v,
         Err(e) => {
-            tracing::warn!("extractor: json parse error for thread {}: {e}", thread.thread_id);
+            tracing::warn!(
+                "extractor: json parse error for thread {}: {e}",
+                thread.thread_id
+            );
             return vec![];
         }
     };

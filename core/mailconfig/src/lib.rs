@@ -28,7 +28,7 @@
 //! ```no_run
 //! use mezaam_mailconfig::Resolver;
 //!
-//! # async fn demo() -> anyhow::Result<()> {
+//! # async fn demo() -> Result<(), Box<dyn std::error::Error>> {
 //! let resolver = Resolver::new();
 //! let cfg = resolver.resolve("alice@fastmail.com").await?;
 //! println!("IMAP: {}:{}", cfg.imap.hostname, cfg.imap.port);

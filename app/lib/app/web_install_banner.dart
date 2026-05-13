@@ -83,7 +83,7 @@ class _WebInstallBannerState extends State<WebInstallBanner> {
                 color: MezaColors.accentEmber.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Icon(
+              child: const Icon(
                 Icons.phone_android_rounded,
                 color: MezaColors.accentEmber,
                 size: 20,
@@ -143,7 +143,7 @@ class _WebInstallBannerState extends State<WebInstallBanner> {
                 ),
               )
             else
-              Icon(
+              const Icon(
                 Icons.check_circle_outline_rounded,
                 color: MezaColors.accentEmerald,
                 size: 22,
@@ -154,8 +154,8 @@ class _WebInstallBannerState extends State<WebInstallBanner> {
             // Session dismiss
             GestureDetector(
               onTap: () => setState(() => _dismissed = true),
-              child: Padding(
-                padding: const EdgeInsets.all(4),
+              child: const Padding(
+                padding: EdgeInsets.all(4),
                 child: Icon(
                   Icons.close_rounded,
                   color: MezaColors.inkSubtle,

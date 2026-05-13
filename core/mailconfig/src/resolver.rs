@@ -64,7 +64,10 @@ pub async fn autoconfig(
             smtp: p.smtp.to_smtp(),
             source: ResolutionSource::Provider,
             requires_verification: false,
-            oauth: p.oauth.as_ref().map(super::providers::OAuthTemplate::to_hints),
+            oauth: p
+                .oauth
+                .as_ref()
+                .map(super::providers::OAuthTemplate::to_hints),
         });
     }
 

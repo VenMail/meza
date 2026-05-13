@@ -17,16 +17,20 @@
 // latest version.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, kIsWeb;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
 
 import '../contacts/contact_profile.dart';
+import 'mail_cache_crypto.dart';
 
-const int _kSchemaVersion = 3;
+const int _kSchemaVersion = 7;
+const String _kSqliteWasmVersion = '20260511';
 
 /// One mail account cached locally (mirror of server-side imap_account /
 /// email_account rows).
@@ -331,6 +335,7 @@ class OutboundOp {
   final String idempotencyKey;
   final int attempts;
   final int createdAtMs;
+  final String? lastError;
 
   OutboundOp({
     required this.id,
@@ -340,6 +345,7 @@ class OutboundOp {
     required this.idempotencyKey,
     required this.attempts,
     required this.createdAtMs,
+    this.lastError,
   });
 
   static OutboundOp fromRow(Map<String, Object?> r) => OutboundOp(
@@ -350,18 +356,211 @@ class OutboundOp {
         idempotencyKey: r['idempotency_key']! as String,
         attempts: (r['attempts'] as int?) ?? 0,
         createdAtMs: (r['created_at'] as int?) ?? 0,
+        lastError: r['last_error'] as String?,
+      );
+}
+
+/// A provider action that will not be retried automatically because the
+/// gateway classified it as a permanent failure.
+class FailedOutboundOp {
+  final int id;
+  final String accountId;
+  final String op;
+  final String payloadJson;
+  final String idempotencyKey;
+  final int attempts;
+  final String error;
+  final int createdAtMs;
+  final int failedAtMs;
+
+  FailedOutboundOp({
+    required this.id,
+    required this.accountId,
+    required this.op,
+    required this.payloadJson,
+    required this.idempotencyKey,
+    required this.attempts,
+    required this.error,
+    required this.createdAtMs,
+    required this.failedAtMs,
+  });
+
+  static FailedOutboundOp fromRow(Map<String, Object?> r) => FailedOutboundOp(
+        id: r['id']! as int,
+        accountId: r['account_id']! as String,
+        op: r['op']! as String,
+        payloadJson: (r['payload'] as String?) ?? '{}',
+        idempotencyKey: r['idempotency_key']! as String,
+        attempts: (r['attempts'] as int?) ?? 0,
+        error: (r['error'] as String?) ?? 'Provider rejected this action.',
+        createdAtMs: (r['created_at'] as int?) ?? 0,
+        failedAtMs: (r['failed_at'] as int?) ?? 0,
+      );
+}
+
+@immutable
+class MailTask {
+  final String id;
+  final String accountId;
+  final String messageId;
+  final String threadId;
+  final String taskType; // reminder | follow_up
+  final String title;
+  final String note;
+  final String sourceSubject;
+  final String sourceFrom;
+  final int dueAtMs;
+  final String status;
+  final int createdAtMs;
+  final int updatedAtMs;
+
+  const MailTask({
+    required this.id,
+    required this.accountId,
+    required this.messageId,
+    required this.threadId,
+    required this.taskType,
+    required this.title,
+    required this.note,
+    required this.sourceSubject,
+    required this.sourceFrom,
+    required this.dueAtMs,
+    required this.status,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+  });
+
+  static MailTask fromRow(Map<String, Object?> r) => MailTask(
+        id: r['id']! as String,
+        accountId: r['account_id']! as String,
+        messageId: r['message_id']! as String,
+        threadId: r['thread_id']! as String,
+        taskType: (r['task_type'] as String?) ?? 'reminder',
+        title: (r['title'] as String?) ?? '',
+        note: (r['note'] as String?) ?? '',
+        sourceSubject: (r['source_subject'] as String?) ?? '',
+        sourceFrom: (r['source_from'] as String?) ?? '',
+        dueAtMs: (r['due_at'] as int?) ?? 0,
+        status: (r['status'] as String?) ?? 'open',
+        createdAtMs: (r['created_at'] as int?) ?? 0,
+        updatedAtMs: (r['updated_at'] as int?) ?? 0,
+      );
+}
+
+/// User-editable relationship memory fact.
+///
+/// The lookup key is a normalized-email hash, so the local database can fetch
+/// facts for a person without keeping a plaintext email index.
+@immutable
+class RelationshipFact {
+  final String id;
+  final String personKey;
+  final String label;
+  final String value;
+  final String source;
+  final String? sourceMessageId;
+  final String? sourceThreadId;
+  final double confidence;
+  final int createdAtMs;
+  final int updatedAtMs;
+  final int? deletedAtMs;
+
+  const RelationshipFact({
+    required this.id,
+    required this.personKey,
+    required this.label,
+    required this.value,
+    required this.source,
+    this.sourceMessageId,
+    this.sourceThreadId,
+    this.confidence = 1.0,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+    this.deletedAtMs,
+  });
+
+  Map<String, Object?> toRow() => {
+        'id': id,
+        'person_key': personKey,
+        'label': label,
+        'value': value,
+        'source': source,
+        'source_message_id': sourceMessageId,
+        'source_thread_id': sourceThreadId,
+        'confidence': confidence,
+        'created_at': createdAtMs,
+        'updated_at': updatedAtMs,
+        'deleted_at': deletedAtMs,
+      };
+
+  static RelationshipFact fromRow(Map<String, Object?> r) => RelationshipFact(
+        id: r['id']! as String,
+        personKey: r['person_key']! as String,
+        label: (r['label'] as String?) ?? '',
+        value: (r['value'] as String?) ?? '',
+        source: (r['source'] as String?) ?? 'user',
+        sourceMessageId: r['source_message_id'] as String?,
+        sourceThreadId: r['source_thread_id'] as String?,
+        confidence: (r['confidence'] as num?)?.toDouble() ?? 1.0,
+        createdAtMs: (r['created_at'] as int?) ?? 0,
+        updatedAtMs: (r['updated_at'] as int?) ?? 0,
+        deletedAtMs: r['deleted_at'] as int?,
+      );
+}
+
+@immutable
+class SyncCursorInfo {
+  final String accountId;
+  final int lastServerSeq;
+  final int lastPulledAtMs;
+  final int failureStreak;
+
+  const SyncCursorInfo({
+    required this.accountId,
+    required this.lastServerSeq,
+    required this.lastPulledAtMs,
+    required this.failureStreak,
+  });
+
+  static SyncCursorInfo fromRow(Map<String, Object?> r) => SyncCursorInfo(
+        accountId: r['account_id']! as String,
+        lastServerSeq: (r['last_server_seq'] as int?) ?? 0,
+        lastPulledAtMs: (r['last_pulled_at'] as int?) ?? 0,
+        failureStreak: (r['failure_streak'] as int?) ?? 0,
       );
 }
 
 /// Offline-first mail store.
 class MailStore {
-  MailStore._(this._db);
+  MailStore._(this._db, this._crypto);
 
   final Database _db;
+  final MailCacheCrypto _crypto;
 
   /// Open or create the single process-wide mail database.
   /// On desktop/test builds, sqflite_common_ffi backs sqflite's API.
   static Future<MailStore> open({String? overridePath}) async {
+    final crypto = await MailCacheCrypto.open();
+    if (kIsWeb) {
+      final webFactory = createDatabaseFactoryFfiWeb(
+        noWebWorker: true,
+        options: SqfliteFfiWebOptions(
+          sqlite3WasmUri: Uri.parse('sqlite3.wasm?v=$_kSqliteWasmVersion'),
+        ),
+      );
+      final db = await webFactory.openDatabase(
+        overridePath ?? 'mezaam_mail.db',
+        options: OpenDatabaseOptions(
+          version: _kSchemaVersion,
+          onConfigure: _onConfigure,
+          onCreate: _onCreate,
+          onUpgrade: _onUpgrade,
+        ),
+      );
+      final store = MailStore._(db, crypto);
+      await store._hardenExistingPlaintextRows();
+      return store;
+    }
     if (_needsFfiInit()) {
       sqfliteFfiInit();
       databaseFactory = databaseFactoryFfi;
@@ -377,17 +576,21 @@ class MailStore {
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
-    return MailStore._(db);
+    final store = MailStore._(db, crypto);
+    await store._hardenExistingPlaintextRows();
+    return store;
   }
 
   static bool _needsFfiInit() {
     // Flutter mobile ships sqflite natively. For desktop + unit tests, we
     // route through the FFI backend.
+    if (kIsWeb) return false;
     if (Platform.isAndroid || Platform.isIOS) return false;
     return true;
   }
 
   static Future<void> _onConfigure(Database db) async {
+    if (kIsWeb) return;
     await db.execute('PRAGMA foreign_keys = ON');
     await db.execute('PRAGMA journal_mode = WAL');
     await db.execute('PRAGMA synchronous = NORMAL');
@@ -397,6 +600,10 @@ class MailStore {
     await _createV1(db);
     await _createV2(db);
     await _createV3(db);
+    await _createV4(db);
+    await _createV5(db);
+    await _createV6(db);
+    await _createV7(db);
   }
 
   static Future<void> _onUpgrade(Database db, int from, int to) async {
@@ -406,6 +613,18 @@ class MailStore {
     }
     if (from < 3) {
       await _createV3(db);
+    }
+    if (from < 4) {
+      await _createV4(db);
+    }
+    if (from < 5) {
+      await _createV5(db);
+    }
+    if (from < 6) {
+      await _createV6(db);
+    }
+    if (from < 7) {
+      await _createV7(db);
     }
   }
 
@@ -626,29 +845,361 @@ class MailStore {
     await addColumn('ALTER TABLE messages ADD COLUMN references_chain TEXT;');
   }
 
+  // Schema v4: durable failed provider actions.
+  static Future<void> _createV4(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS outbound_failures (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id       TEXT NOT NULL,
+        op               TEXT NOT NULL,
+        payload          TEXT NOT NULL DEFAULT '{}',
+        idempotency_key  TEXT NOT NULL UNIQUE,
+        attempts         INTEGER NOT NULL DEFAULT 0,
+        error            TEXT NOT NULL,
+        created_at       INTEGER NOT NULL,
+        failed_at        INTEGER NOT NULL,
+        FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+      );
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS outbound_failures_recent ON outbound_failures(failed_at DESC);',
+    );
+  }
+
+  // Schema v5: constrained mail tasks (reminders and follow-ups only).
+  static Future<void> _createV5(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS mail_tasks (
+        id               TEXT PRIMARY KEY,
+        account_id       TEXT NOT NULL,
+        message_id       TEXT NOT NULL,
+        thread_id        TEXT NOT NULL,
+        task_type        TEXT NOT NULL CHECK (task_type IN ('reminder', 'follow_up')),
+        title            TEXT NOT NULL,
+        note             TEXT NOT NULL DEFAULT '',
+        source_subject   TEXT NOT NULL DEFAULT '',
+        source_from      TEXT NOT NULL DEFAULT '',
+        due_at           INTEGER NOT NULL,
+        status           TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done', 'cancelled')),
+        created_at       INTEGER NOT NULL,
+        updated_at       INTEGER NOT NULL,
+        FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE,
+        FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
+      );
+    ''');
+    await db.execute(
+      "CREATE INDEX IF NOT EXISTS mail_tasks_open_due ON mail_tasks(status, due_at, created_at) WHERE status = 'open';",
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS mail_tasks_source ON mail_tasks(message_id, thread_id);',
+    );
+  }
+
+  // Schema v6: field-level encryption plus keyed searchable tokens.
+  static Future<void> _createV6(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS message_search_tokens (
+        message_id TEXT NOT NULL,
+        token      TEXT NOT NULL,
+        PRIMARY KEY (message_id, token),
+        FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
+      );
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS message_search_tokens_token ON message_search_tokens(token);',
+    );
+  }
+
+  // Schema v7: user-editable relationship facts with provenance.
+  static Future<void> _createV7(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS relationship_facts (
+        id                TEXT PRIMARY KEY,
+        person_key        TEXT NOT NULL,
+        label             TEXT NOT NULL,
+        value             TEXT NOT NULL,
+        source            TEXT NOT NULL DEFAULT 'user',
+        source_message_id TEXT,
+        source_thread_id  TEXT,
+        confidence        REAL NOT NULL DEFAULT 1.0,
+        created_at        INTEGER NOT NULL,
+        updated_at        INTEGER NOT NULL,
+        deleted_at        INTEGER,
+        FOREIGN KEY (source_message_id) REFERENCES messages(id) ON DELETE SET NULL
+      );
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS relationship_facts_person ON relationship_facts(person_key, deleted_at, updated_at DESC);',
+    );
+  }
+
   // ── Accounts ───────────────────────────────────────────────────────────
 
   Future<void> upsertAccount(MailAccount a) async {
     await _db.insert(
       'accounts',
-      a.toRow(),
+      _protectedAccountRow(a),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 
+  Map<String, Object?> _protectedAccountRow(MailAccount a) {
+    final row = a.toRow();
+    row['email'] = _crypto.protect(a.email);
+    row['label'] = _crypto.protect(a.label);
+    return row;
+  }
+
+  MailAccount _accountFromRow(Map<String, Object?> row) {
+    final copy = Map<String, Object?>.from(row);
+    copy['email'] = _crypto.unprotect(copy['email']);
+    copy['label'] = _crypto.unprotect(copy['label']);
+    return MailAccount.fromRow(copy);
+  }
+
   Future<List<MailAccount>> listAccounts() async {
-    final rows = await _db.query('accounts', orderBy: 'email ASC');
-    return rows.map(MailAccount.fromRow).toList(growable: false);
+    final rows = await _db.query('accounts', orderBy: 'id ASC');
+    final accounts = rows.map(_accountFromRow).toList();
+    accounts.sort((a, b) => a.email.compareTo(b.email));
+    return accounts;
+  }
+
+  /// Remove every locally cached mailbox artifact. Used by disconnect and
+  /// forget-everything flows after the gateway has stopped provider sync.
+  Future<void> clearAllMailData() async {
+    await _db.transaction((txn) async {
+      await txn.delete('outbound_queue');
+      await txn.delete('outbound_failures');
+      await txn.delete('mail_tasks');
+      await txn.delete('relationship_facts');
+      await txn.delete('attachments');
+      await txn.delete('message_search_tokens');
+      await txn.delete('messages');
+      await txn.delete('threads');
+      await txn.delete('sync_cursor');
+      await txn.delete('email_person_mappings');
+      await txn.delete('contact_profiles');
+      await txn.delete('accounts');
+    });
+  }
+
+  Future<void> markAccountSynced({
+    required String accountId,
+    required int nowMs,
+  }) async {
+    await _db.update(
+      'accounts',
+      {'last_sync_at': nowMs},
+      where: 'id = ?',
+      whereArgs: [accountId],
+    );
   }
 
   // ── Messages ───────────────────────────────────────────────────────────
 
-  Future<void> upsertMessage(MessageEnvelope m) async {
-    await _db.insert(
-      'messages',
-      m.toRow(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
+  Future<void> _ensureThread(DatabaseExecutor db, MessageEnvelope m) async {
+    await db.insert(
+      'threads',
+      {
+        'id': m.threadId,
+        'account_id': m.accountId,
+        'subject': _crypto.protect(m.subject),
+        'from_domain': m.fromDomain,
+        'counterparty': _crypto.protect(m.fromAddress),
+        'last_inbound_at': m.isOutbound ? 0 : m.sentAtMs,
+        'last_outbound_at': m.isOutbound ? m.sentAtMs : 0,
+        'unread_count': m.unread ? 1 : 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
     );
+  }
+
+  Map<String, Object?> _protectedMessageRow(MessageEnvelope m) {
+    final row = m.toRow();
+    for (final key in const [
+      'subject',
+      'body_preview',
+      'from_address',
+      'from_display',
+      'resolved_display_name',
+    ]) {
+      final value = row[key] as String?;
+      if (value != null && value.isNotEmpty) {
+        row[key] = _crypto.protect(value);
+      }
+    }
+    return row;
+  }
+
+  MessageEnvelope _messageFromRow(Map<String, Object?> row) {
+    final copy = Map<String, Object?>.from(row);
+    for (final key in const [
+      'subject',
+      'body_preview',
+      'from_address',
+      'from_display',
+      'resolved_display_name',
+    ]) {
+      if (copy[key] != null) copy[key] = _crypto.unprotect(copy[key]);
+    }
+    return MessageEnvelope.fromRow(copy);
+  }
+
+  Future<void> _replaceSearchTokens(
+    DatabaseExecutor db,
+    MessageEnvelope m,
+  ) async {
+    final tokens = _crypto.searchTokens([
+      m.subject,
+      m.bodyPreview,
+      m.fromAddress,
+      m.fromDisplay ?? '',
+      m.resolvedDisplayName ?? '',
+      m.fromDomain,
+    ]);
+    await db.delete(
+      'message_search_tokens',
+      where: 'message_id = ?',
+      whereArgs: [m.id],
+    );
+    for (final token in tokens) {
+      await db.insert(
+        'message_search_tokens',
+        {'message_id': m.id, 'token': token},
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
+  }
+
+  Future<void> _hardenExistingPlaintextRows() async {
+    final rows = await _db.query('messages');
+    await _db.transaction((txn) async {
+      for (final row in rows) {
+        final env = _messageFromRow(row);
+        if (!_crypto.isProtected(row['subject']) ||
+            !_crypto.isProtected(row['body_preview']) ||
+            !_crypto.isProtected(row['from_address'])) {
+          await txn.update(
+            'messages',
+            _protectedMessageRow(env),
+            where: 'id = ?',
+            whereArgs: [env.id],
+          );
+        }
+        await _replaceSearchTokens(txn, env);
+      }
+      for (final row in await txn.query('accounts')) {
+        final account = _accountFromRow(row);
+        if (!_crypto.isProtected(row['email']) ||
+            !_crypto.isProtected(row['label'])) {
+          await txn.update(
+            'accounts',
+            _protectedAccountRow(account),
+            where: 'id = ?',
+            whereArgs: [account.id],
+          );
+        }
+      }
+      await txn
+          .execute("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')");
+
+      for (final row in await txn.query('outbound_queue')) {
+        if (!_crypto.isProtected(row['payload'])) {
+          await txn.update(
+            'outbound_queue',
+            {'payload': _crypto.protect((row['payload'] as String?) ?? '{}')},
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
+        }
+      }
+      for (final row in await txn.query('outbound_failures')) {
+        final update = <String, Object?>{};
+        if (!_crypto.isProtected(row['payload'])) {
+          update['payload'] =
+              _crypto.protect((row['payload'] as String?) ?? '{}');
+        }
+        if (!_crypto.isProtected(row['error'])) {
+          update['error'] = _crypto.protect((row['error'] as String?) ?? '');
+        }
+        if (update.isNotEmpty) {
+          await txn.update(
+            'outbound_failures',
+            update,
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
+        }
+      }
+      for (final row in await txn.query('attachments')) {
+        if (!_crypto.isProtected(row['filename'])) {
+          await txn.update(
+            'attachments',
+            {'filename': _crypto.protect((row['filename'] as String?) ?? '')},
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
+        }
+      }
+      for (final row in await txn.query('threads')) {
+        final update = <String, Object?>{};
+        if (!_crypto.isProtected(row['subject'])) {
+          update['subject'] =
+              _crypto.protect((row['subject'] as String?) ?? '');
+        }
+        if (!_crypto.isProtected(row['counterparty'])) {
+          update['counterparty'] =
+              _crypto.protect((row['counterparty'] as String?) ?? '');
+        }
+        if (update.isNotEmpty) {
+          await txn.update(
+            'threads',
+            update,
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
+        }
+      }
+      for (final row in await txn.query('mail_tasks')) {
+        final task = _taskFromRow(row);
+        await txn.update(
+          'mail_tasks',
+          _protectedTaskRow(task),
+          where: 'id = ?',
+          whereArgs: [task.id],
+        );
+      }
+      for (final row in await txn.query('contact_profiles')) {
+        final profile = _contactFromRow(row);
+        await txn.update(
+          'contact_profiles',
+          _protectedContactRow(profile),
+          where: 'person_id = ?',
+          whereArgs: [profile.personId],
+        );
+      }
+      for (final row in await txn.query('relationship_facts')) {
+        final fact = _relationshipFactFromRow(row);
+        await txn.update(
+          'relationship_facts',
+          _protectedRelationshipFactRow(fact),
+          where: 'id = ?',
+          whereArgs: [fact.id],
+        );
+      }
+    });
+  }
+
+  Future<void> upsertMessage(MessageEnvelope m) async {
+    await _db.transaction((txn) async {
+      await _ensureThread(txn, m);
+      await txn.insert(
+        'messages',
+        _protectedMessageRow(m),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await _replaceSearchTokens(txn, m);
+    });
   }
 
   /// Bulk upsert inside a single transaction — used by the sync engine to
@@ -657,11 +1208,13 @@ class MailStore {
     if (batch.isEmpty) return;
     await _db.transaction((txn) async {
       for (final m in batch) {
+        await _ensureThread(txn, m);
         await txn.insert(
           'messages',
-          m.toRow(),
+          _protectedMessageRow(m),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
+        await _replaceSearchTokens(txn, m);
       }
     });
   }
@@ -679,17 +1232,19 @@ class MailStore {
     await _db.transaction((txn) async {
       // 1. Upsert all messages
       for (final m in messages) {
+        await _ensureThread(txn, m);
         await txn.insert(
           'messages',
-          m.toRow(),
+          _protectedMessageRow(m),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
+        await _replaceSearchTokens(txn, m);
       }
       // 2. Upsert all attachments
       for (final a in attachments) {
         await txn.insert(
           'attachments',
-          a.toRow(),
+          _protectedAttachmentRow(a),
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
@@ -703,6 +1258,12 @@ class MailStore {
           'failure_streak': 0,
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.update(
+        'accounts',
+        {'last_sync_at': nowMs},
+        where: 'id = ?',
+        whereArgs: [accountId],
       );
     });
   }
@@ -720,7 +1281,49 @@ class MailStore {
       limit: limit,
       offset: offset,
     );
-    return rows.map(MessageEnvelope.fromRow).toList(growable: false);
+    return rows.map(_messageFromRow).toList(growable: false);
+  }
+
+  /// Recent cached messages, optionally across every connected account.
+  Future<List<MessageEnvelope>> listRecentMessages({
+    String? accountId,
+    int limit = 200,
+    bool includeOutbound = true,
+  }) async {
+    final where = <String>[];
+    final args = <Object?>[];
+    if (accountId != null) {
+      where.add('account_id = ?');
+      args.add(accountId);
+    }
+    if (!includeOutbound) {
+      where.add('is_outbound = 0');
+    }
+    final rows = await _db.query(
+      'messages',
+      where: where.isEmpty ? null : where.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
+      orderBy: 'sent_at DESC',
+      limit: limit,
+    );
+    return rows.map(_messageFromRow).toList(growable: false);
+  }
+
+  /// Recent messages exchanged with a sender. This filters after decrypting
+  /// rows because sender addresses are intentionally not plaintext-indexed.
+  Future<List<MessageEnvelope>> messagesForAddress(
+    String email, {
+    int limit = 50,
+  }) async {
+    final normalized = EmailHasher.normalize(email);
+    if (normalized.isEmpty) return const [];
+    final candidates = await listRecentMessages(
+      limit: (limit * 12).clamp(limit, 600).toInt(),
+    );
+    return candidates
+        .where((m) => EmailHasher.normalize(m.fromAddress) == normalized)
+        .take(limit)
+        .toList(growable: false);
   }
 
   /// Same as [listInboxByAccount] but filters by sent-at range in SQL
@@ -743,7 +1346,7 @@ class MailStore {
       limit: limit,
       offset: offset,
     );
-    return rows.map(MessageEnvelope.fromRow).toList(growable: false);
+    return rows.map(_messageFromRow).toList(growable: false);
   }
 
   Future<MessageEnvelope?> findById(String id) async {
@@ -754,7 +1357,7 @@ class MailStore {
       limit: 1,
     );
     if (rows.isEmpty) return null;
-    return MessageEnvelope.fromRow(rows.first);
+    return _messageFromRow(rows.first);
   }
 
   Future<List<MessageEnvelope>> findByIds(List<String> ids) async {
@@ -766,7 +1369,31 @@ class MailStore {
       whereArgs: ids,
       orderBy: 'sent_at DESC',
     );
-    return rows.map(MessageEnvelope.fromRow).toList(growable: false);
+    return rows.map(_messageFromRow).toList(growable: false);
+  }
+
+  /// Latest cached message for each thread id. Used to turn gateway
+  /// thread-level search hits back into tappable local envelopes.
+  Future<List<MessageEnvelope>> latestByThreadIds(
+      List<String> threadIds) async {
+    if (threadIds.isEmpty) return const [];
+    final unique = threadIds.toSet().toList(growable: false);
+    final placeholders = List.filled(unique.length, '?').join(',');
+    final rows = await _db.rawQuery('''
+      SELECT *
+      FROM (
+        SELECT m.*,
+               ROW_NUMBER() OVER (
+                 PARTITION BY m.thread_id
+                 ORDER BY m.sent_at DESC, m.server_seq DESC
+               ) AS rn
+        FROM messages m
+        WHERE m.thread_id IN ($placeholders)
+      )
+      WHERE rn = 1
+      ORDER BY sent_at DESC
+    ''', unique);
+    return rows.map(_messageFromRow).toList(growable: false);
   }
 
   Future<List<MessageEnvelope>> listThread(String threadId) async {
@@ -776,7 +1403,7 @@ class MailStore {
       whereArgs: [threadId],
       orderBy: 'sent_at ASC',
     );
-    return rows.map(MessageEnvelope.fromRow).toList(growable: false);
+    return rows.map(_messageFromRow).toList(growable: false);
   }
 
   /// Full-text search across subject + body_preview + from_address.
@@ -787,6 +1414,28 @@ class MailStore {
     String? accountId,
     int limit = 50,
   }) async {
+    final tokens = _crypto.queryTokens(query);
+    if (tokens.isNotEmpty) {
+      final placeholders = List.filled(tokens.length, '?').join(',');
+      final accountClause = accountId == null ? '' : 'AND m.account_id = ?';
+      final args = <Object?>[...tokens];
+      if (accountId != null) args.add(accountId);
+      args
+        ..add(tokens.length)
+        ..add(limit);
+      final rows = await _db.rawQuery('''
+        SELECT m.*
+        FROM messages m
+        JOIN message_search_tokens t ON t.message_id = m.id
+        WHERE t.token IN ($placeholders) $accountClause
+        GROUP BY m.id
+        HAVING COUNT(DISTINCT t.token) = ?
+        ORDER BY m.sent_at DESC
+        LIMIT ?
+      ''', args);
+      return rows.map(_messageFromRow).toList(growable: false);
+    }
+
     final q = _sanitizeFtsQuery(query);
     if (q.isEmpty) return const [];
 
@@ -803,7 +1452,51 @@ class MailStore {
       ORDER BY bm25(messages_fts), m.sent_at DESC
       LIMIT ?
     ''', args);
-    return rows.map(MessageEnvelope.fromRow).toList(growable: false);
+    return rows.map(_messageFromRow).toList(growable: false);
+  }
+
+  /// Practical client-side hybrid search filters layered over encrypted token
+  /// lookup. Empty queries act like a filtered recent-mail view.
+  Future<List<MessageEnvelope>> searchFiltered(
+    String query, {
+    String? accountId,
+    int limit = 50,
+    bool onlyUnread = false,
+    bool onlyInbox = false,
+    bool onlyWithAttachments = false,
+    String? fromContains,
+    int? newerThanMs,
+  }) async {
+    final q = query.trim();
+    final candidateLimit = (limit * 5).clamp(limit, 300).toInt();
+    final candidates = q.isEmpty
+        ? await listRecentMessages(
+            accountId: accountId,
+            limit: candidateLimit,
+            includeOutbound: false,
+          )
+        : await search(q, accountId: accountId, limit: candidateLimit);
+    final fromNeedle = fromContains?.trim().toLowerCase();
+
+    return candidates
+        .where((m) {
+          if (onlyUnread && !m.unread) return false;
+          if (onlyInbox && m.folder != 'inbox') return false;
+          if (onlyWithAttachments && !m.hasAttachments) return false;
+          if (newerThanMs != null && m.sentAtMs < newerThanMs) return false;
+          if (fromNeedle != null && fromNeedle.isNotEmpty) {
+            final haystack = [
+              m.fromAddress,
+              m.fromDisplay ?? '',
+              m.resolvedDisplayName ?? '',
+              m.fromDomain,
+            ].join(' ').toLowerCase();
+            if (!haystack.contains(fromNeedle)) return false;
+          }
+          return true;
+        })
+        .take(limit)
+        .toList(growable: false);
   }
 
   /// FTS5 is picky about unescaped syntax; we quote each term and join
@@ -820,10 +1513,22 @@ class MailStore {
 
   // ── Attachments ────────────────────────────────────────────────────────
 
+  Map<String, Object?> _protectedAttachmentRow(AttachmentMeta a) {
+    final row = a.toRow();
+    if (a.filename.isNotEmpty) row['filename'] = _crypto.protect(a.filename);
+    return row;
+  }
+
+  AttachmentMeta _attachmentFromRow(Map<String, Object?> row) {
+    final copy = Map<String, Object?>.from(row);
+    copy['filename'] = _crypto.unprotect(copy['filename']);
+    return AttachmentMeta.fromRow(copy);
+  }
+
   Future<void> upsertAttachmentMeta(AttachmentMeta a) async {
     await _db.insert(
       'attachments',
-      a.toRow(),
+      _protectedAttachmentRow(a),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
@@ -836,7 +1541,7 @@ class MailStore {
       limit: 1,
     );
     if (rows.isEmpty) return null;
-    return AttachmentMeta.fromRow(rows.first);
+    return _attachmentFromRow(rows.first);
   }
 
   Future<List<AttachmentMeta>> cachedAttachmentsByAccess() async {
@@ -845,7 +1550,7 @@ class MailStore {
       where: 'cached_path IS NOT NULL',
       orderBy: 'last_accessed ASC',
     );
-    return rows.map(AttachmentMeta.fromRow).toList(growable: false);
+    return rows.map(_attachmentFromRow).toList(growable: false);
   }
 
   Future<void> markAttachmentCached({
@@ -899,6 +1604,17 @@ class MailStore {
     return (rows.first['last_server_seq'] as int?) ?? 0;
   }
 
+  Future<SyncCursorInfo?> syncCursor(String accountId) async {
+    final rows = await _db.query(
+      'sync_cursor',
+      where: 'account_id = ?',
+      whereArgs: [accountId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return SyncCursorInfo.fromRow(rows.first);
+  }
+
   Future<void> setSyncCursor({
     required String accountId,
     required int lastServerSeq,
@@ -940,12 +1656,25 @@ class MailStore {
       {
         'account_id': accountId,
         'op': op,
-        'payload': payloadJson,
+        'payload': _crypto.protect(payloadJson),
         'idempotency_key': idempotencyKey,
         'created_at': nowMs,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
+  }
+
+  OutboundOp _outboundFromRow(Map<String, Object?> row) {
+    final copy = Map<String, Object?>.from(row);
+    copy['payload'] = _crypto.unprotect(copy['payload']);
+    return OutboundOp.fromRow(copy);
+  }
+
+  FailedOutboundOp _failedOutboundFromRow(Map<String, Object?> row) {
+    final copy = Map<String, Object?>.from(row);
+    copy['payload'] = _crypto.unprotect(copy['payload']);
+    copy['error'] = _crypto.unprotect(copy['error']);
+    return FailedOutboundOp.fromRow(copy);
   }
 
   Future<List<OutboundOp>> pendingOutbound({int limit = 100}) async {
@@ -954,7 +1683,16 @@ class MailStore {
       orderBy: 'created_at ASC',
       limit: limit,
     );
-    return rows.map(OutboundOp.fromRow).toList(growable: false);
+    return rows.map(_outboundFromRow).toList(growable: false);
+  }
+
+  Future<List<FailedOutboundOp>> failedOutbound({int limit = 100}) async {
+    final rows = await _db.query(
+      'outbound_failures',
+      orderBy: 'failed_at DESC',
+      limit: limit,
+    );
+    return rows.map(_failedOutboundFromRow).toList(growable: false);
   }
 
   Future<void> markOutboundSuccess(int id) async {
@@ -969,6 +1707,38 @@ class MailStore {
       'UPDATE outbound_queue SET attempts = attempts + 1, last_error = ? WHERE id = ?',
       [error, id],
     );
+  }
+
+  Future<void> markOutboundPermanentFailure({
+    required int id,
+    required String error,
+    required int failedAtMs,
+  }) async {
+    final rows = await _db.query(
+      'outbound_queue',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+    final row = rows.first;
+    await _db.transaction((txn) async {
+      await txn.insert(
+        'outbound_failures',
+        {
+          'account_id': row['account_id'],
+          'op': row['op'],
+          'payload': _crypto.protect(_crypto.unprotect(row['payload'])),
+          'idempotency_key': row['idempotency_key'],
+          'attempts': ((row['attempts'] as int?) ?? 0) + 1,
+          'error': _crypto.protect(error),
+          'created_at': row['created_at'],
+          'failed_at': failedAtMs,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await txn.delete('outbound_queue', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
   // ── Mailbox mutations (mark-read / archive) ────────────────────────────
@@ -1002,7 +1772,7 @@ class MailStore {
       accountId: env.accountId,
       op: 'mark_read',
       payloadJson: payload,
-      idempotencyKey: 'mark_${read ? 'read' : 'unread'}_${messageId}_$nowMs',
+      idempotencyKey: 'mark_${read ? 'read' : 'unread'}_$messageId',
       nowMs: nowMs,
     );
   }
@@ -1029,7 +1799,7 @@ class MailStore {
       accountId: env.accountId,
       op: 'archive',
       payloadJson: payload,
-      idempotencyKey: 'archive_${env.threadId}_$nowMs',
+      idempotencyKey: 'archive_${env.threadId}',
       nowMs: nowMs,
     );
   }
@@ -1058,6 +1828,185 @@ class MailStore {
     return true;
   }
 
+  // â”€â”€ Constrained mail tasks â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+  Map<String, Object?> _protectedTaskRow(MailTask task) {
+    return {
+      'id': task.id,
+      'account_id': task.accountId,
+      'message_id': task.messageId,
+      'thread_id': task.threadId,
+      'task_type': task.taskType,
+      'title': _crypto.protect(task.title),
+      'note': _crypto.protect(task.note),
+      'source_subject': _crypto.protect(task.sourceSubject),
+      'source_from': _crypto.protect(task.sourceFrom),
+      'due_at': task.dueAtMs,
+      'status': task.status,
+      'created_at': task.createdAtMs,
+      'updated_at': task.updatedAtMs,
+    };
+  }
+
+  MailTask _taskFromRow(Map<String, Object?> row) {
+    final copy = Map<String, Object?>.from(row);
+    for (final key in const [
+      'title',
+      'note',
+      'source_subject',
+      'source_from'
+    ]) {
+      copy[key] = _crypto.unprotect(copy[key]);
+    }
+    return MailTask.fromRow(copy);
+  }
+
+  Future<MailTask?> createMailTask({
+    required String messageId,
+    required String taskType,
+    required String title,
+    required String note,
+    required int dueAtMs,
+    required int nowMs,
+  }) async {
+    if (taskType != 'reminder' && taskType != 'follow_up') {
+      throw ArgumentError.value(taskType, 'taskType', 'Unsupported mail task');
+    }
+    final env = await findById(messageId);
+    if (env == null) return null;
+    final taskId = 'task_${messageId}_$nowMs';
+    final cleanTitle =
+        title.trim().isEmpty ? _defaultTaskTitle(taskType, env) : title.trim();
+    final cleanNote = note.trim();
+    final task = MailTask(
+      id: taskId,
+      accountId: env.accountId,
+      messageId: env.id,
+      threadId: env.threadId,
+      taskType: taskType,
+      title: cleanTitle,
+      note: cleanNote,
+      sourceSubject: env.subject,
+      sourceFrom: env.fromAddress,
+      dueAtMs: dueAtMs,
+      status: 'open',
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    );
+    await _db.insert(
+      'mail_tasks',
+      _protectedTaskRow(task),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+
+    await enqueueOutbound(
+      accountId: env.accountId,
+      op: 'convert_to_task',
+      payloadJson: jsonEncode({
+        'task_id': taskId,
+        'message_id': env.id,
+        'thread_id': env.threadId,
+        'task_type': taskType,
+        'title': cleanTitle,
+        'note': cleanNote,
+        'due_at_unix': dueAtMs ~/ 1000,
+      }),
+      idempotencyKey: 'task_$taskId',
+      nowMs: nowMs,
+    );
+
+    final rows = await _db.query(
+      'mail_tasks',
+      where: 'id = ?',
+      whereArgs: [taskId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _taskFromRow(rows.first);
+  }
+
+  Future<List<MailTask>> openMailTasks({int limit = 100}) async {
+    final rows = await _db.query(
+      'mail_tasks',
+      where: "status = 'open'",
+      orderBy: 'due_at ASC, created_at ASC',
+      limit: limit,
+    );
+    return rows.map(_taskFromRow).toList(growable: false);
+  }
+
+  Future<MailTask?> snoozeMessage({
+    required String messageId,
+    required int dueAtMs,
+    required String note,
+    required int nowMs,
+  }) async {
+    final env = await findById(messageId);
+    if (env == null) return null;
+    final taskId = 'snooze_${messageId}_$dueAtMs';
+    final title =
+        env.subject.isEmpty ? 'Snoozed email' : 'Snoozed: ${env.subject}';
+    final task = MailTask(
+      id: taskId,
+      accountId: env.accountId,
+      messageId: env.id,
+      threadId: env.threadId,
+      taskType: 'reminder',
+      title: title,
+      note: note.trim(),
+      sourceSubject: env.subject,
+      sourceFrom: env.fromAddress,
+      dueAtMs: dueAtMs,
+      status: 'open',
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+    );
+    await _db.transaction((txn) async {
+      await txn.update(
+        'messages',
+        {'folder': 'archive'},
+        where: 'thread_id = ?',
+        whereArgs: [env.threadId],
+      );
+      await txn.insert(
+        'mail_tasks',
+        _protectedTaskRow(task),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+    await enqueueOutbound(
+      accountId: env.accountId,
+      op: 'snooze',
+      payloadJson: jsonEncode({
+        'task_id': taskId,
+        'message_id': env.id,
+        'thread_id': env.threadId,
+        'subject': env.subject,
+        'title': title,
+        'note': note.trim(),
+        'due_at_unix': dueAtMs ~/ 1000,
+      }),
+      idempotencyKey: 'snooze_${env.threadId}_$dueAtMs',
+      nowMs: nowMs,
+    );
+
+    final rows = await _db.query(
+      'mail_tasks',
+      where: 'id = ?',
+      whereArgs: [taskId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : _taskFromRow(rows.first);
+  }
+
+  static String _defaultTaskTitle(String taskType, MessageEnvelope env) {
+    if (taskType == 'follow_up') {
+      return 'Follow up with ${env.effectiveDisplayName}';
+    }
+    return env.subject.isEmpty
+        ? 'Reminder from email'
+        : 'Reminder: ${env.subject}';
+  }
+
   static String _jsonEscape(String s) =>
       s.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
 
@@ -1069,9 +2018,38 @@ class MailStore {
   Future<void> upsertContactProfile(ContactProfile profile) async {
     await _db.insert(
       'contact_profiles',
-      profile.toJson(),
+      _protectedContactRow(profile),
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  Map<String, Object?> _protectedContactRow(ContactProfile profile) {
+    final row = profile.toJson();
+    for (final key in const [
+      'display_name',
+      'user_alias',
+      'emails',
+      'phone_numbers',
+    ]) {
+      final value = row[key] as String?;
+      if (value != null && value.isNotEmpty) {
+        row[key] = _crypto.protect(value);
+      }
+    }
+    return row;
+  }
+
+  ContactProfile _contactFromRow(Map<String, Object?> row) {
+    final copy = Map<String, dynamic>.from(row);
+    for (final key in const [
+      'display_name',
+      'user_alias',
+      'emails',
+      'phone_numbers',
+    ]) {
+      if (copy[key] != null) copy[key] = _crypto.unprotect(copy[key]);
+    }
+    return ContactProfile.fromJson(copy);
   }
 
   /// Get a contact profile by person_id.
@@ -1083,7 +2061,7 @@ class MailStore {
       limit: 1,
     );
     if (rows.isEmpty) return null;
-    return ContactProfile.fromJson(rows.first);
+    return _contactFromRow(rows.first);
   }
 
   /// Create or update email->person mapping.
@@ -1114,7 +2092,7 @@ class MailStore {
       'contact_profiles',
       orderBy: 'updated_at DESC',
     );
-    return rows.map(ContactProfile.fromJson).toList();
+    return rows.map(_contactFromRow).toList();
   }
 
   /// Update user alias for a person.
@@ -1122,7 +2100,7 @@ class MailStore {
     await _db.update(
       'contact_profiles',
       {
-        'user_alias': alias,
+        'user_alias': alias == null ? null : _crypto.protect(alias),
         'updated_at': DateTime.now().millisecondsSinceEpoch,
       },
       where: 'person_id = ?',
@@ -1139,6 +2117,97 @@ class MailStore {
     );
   }
 
+  // ── Relationship facts ────────────────────────────────────────────────
+
+  static String relationshipPersonKeyForEmail(String email) {
+    final normalized = EmailHasher.normalize(email);
+    return normalized.isEmpty ? '' : EmailHasher.hash(normalized);
+  }
+
+  Map<String, Object?> _protectedRelationshipFactRow(
+    RelationshipFact fact,
+  ) {
+    final row = fact.toRow();
+    row['label'] = _crypto.protect(fact.label);
+    row['value'] = _crypto.protect(fact.value);
+    row['source'] = _crypto.protect(fact.source);
+    return row;
+  }
+
+  RelationshipFact _relationshipFactFromRow(Map<String, Object?> row) {
+    final copy = Map<String, Object?>.from(row);
+    copy['label'] = _crypto.unprotect(copy['label']);
+    copy['value'] = _crypto.unprotect(copy['value']);
+    copy['source'] = _crypto.unprotect(copy['source']);
+    return RelationshipFact.fromRow(copy);
+  }
+
+  Future<List<RelationshipFact>> relationshipFactsForEmail(
+    String email, {
+    int limit = 30,
+  }) async {
+    final key = relationshipPersonKeyForEmail(email);
+    if (key.isEmpty) return const [];
+    final rows = await _db.query(
+      'relationship_facts',
+      where: 'person_key = ? AND deleted_at IS NULL',
+      whereArgs: [key],
+      orderBy: 'updated_at DESC',
+      limit: limit,
+    );
+    return rows.map(_relationshipFactFromRow).toList(growable: false);
+  }
+
+  Future<RelationshipFact> saveRelationshipFactForEmail({
+    required String email,
+    required String label,
+    required String value,
+    String source = 'user',
+    String? sourceMessageId,
+    String? sourceThreadId,
+    double confidence = 1.0,
+    int? nowMs,
+  }) async {
+    final key = relationshipPersonKeyForEmail(email);
+    if (key.isEmpty) {
+      throw ArgumentError.value(
+          email, 'email', 'Cannot save fact for empty email');
+    }
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final cleanLabel = label.trim().isEmpty ? 'note' : label.trim();
+    final cleanValue = value.trim();
+    if (cleanValue.isEmpty) {
+      throw ArgumentError.value(value, 'value', 'Cannot save an empty fact');
+    }
+    final fact = RelationshipFact(
+      id: 'fact_${now}_${cleanLabel.toLowerCase().hashCode.abs()}',
+      personKey: key,
+      label: cleanLabel,
+      value: cleanValue,
+      source: source.trim().isEmpty ? 'user' : source.trim(),
+      sourceMessageId: sourceMessageId,
+      sourceThreadId: sourceThreadId,
+      confidence: confidence.clamp(0.0, 1.0).toDouble(),
+      createdAtMs: now,
+      updatedAtMs: now,
+    );
+    await _db.insert(
+      'relationship_facts',
+      _protectedRelationshipFactRow(fact),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    return fact;
+  }
+
+  Future<void> deleteRelationshipFact(String id) async {
+    await _db.update(
+      'relationship_facts',
+      {'deleted_at': DateTime.now().millisecondsSinceEpoch},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   /// Update message with resolved person info.
   Future<void> updateMessagePersonResolution({
     required String messageId,
@@ -1149,10 +2218,16 @@ class MailStore {
       'messages',
       {
         'person_id': personId,
-        'resolved_display_name': resolvedDisplayName,
+        'resolved_display_name': resolvedDisplayName == null
+            ? null
+            : _crypto.protect(resolvedDisplayName),
       },
       where: 'id = ?',
       whereArgs: [messageId],
     );
+    final env = await findById(messageId);
+    if (env != null) {
+      await _replaceSearchTokens(_db, env);
+    }
   }
 }

@@ -35,7 +35,9 @@ impl OpportunitySource for OpportunityDeskSource {
 
         let mut out = Vec::new();
         for block in doc.select(&module_sel) {
-            let Some(a) = block.select(&title_sel).next() else { continue };
+            let Some(a) = block.select(&title_sel).next() else {
+                continue;
+            };
             let url = a.value().attr("href").unwrap_or("").to_owned();
             if url.is_empty() {
                 continue;
@@ -83,12 +85,18 @@ fn classify(title: &str) -> String {
         "scholarship".into()
     } else if t.contains("grant") || t.contains("funding") || t.contains("fund") {
         "grant".into()
-    } else if t.contains("competition") || t.contains("challenge") || t.contains("hackathon")
-        || t.contains("award") || t.contains("prize")
+    } else if t.contains("competition")
+        || t.contains("challenge")
+        || t.contains("hackathon")
+        || t.contains("award")
+        || t.contains("prize")
     {
         "competition".into()
-    } else if t.contains("conference") || t.contains("summit") || t.contains("forum")
-        || t.contains("webinar") || t.contains("event")
+    } else if t.contains("conference")
+        || t.contains("summit")
+        || t.contains("forum")
+        || t.contains("webinar")
+        || t.contains("event")
     {
         "event".into()
     } else if t.contains("internship") || t.contains("job") || t.contains("hiring") {

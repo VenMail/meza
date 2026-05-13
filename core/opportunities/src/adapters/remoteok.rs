@@ -32,8 +32,12 @@ impl OpportunitySource for RemoteOkSource {
 
         let mut out = Vec::with_capacity(arr.len());
         for entry in arr.iter().skip(1) {
-            let Some(obj) = entry.as_object() else { continue };
-            let Some(id) = obj.get("id").and_then(Value::as_str) else { continue };
+            let Some(obj) = entry.as_object() else {
+                continue;
+            };
+            let Some(id) = obj.get("id").and_then(Value::as_str) else {
+                continue;
+            };
             let title = obj
                 .get("position")
                 .and_then(Value::as_str)
@@ -68,11 +72,11 @@ impl OpportunitySource for RemoteOkSource {
                         .collect()
                 })
                 .unwrap_or_default();
-            let posted_at_unix = obj
-                .get("epoch")
-                .and_then(Value::as_i64)
-                .or_else(|| obj.get("date").and_then(|d| d.as_str())
-                    .and_then(|s| chrono_to_unix(s)));
+            let posted_at_unix = obj.get("epoch").and_then(Value::as_i64).or_else(|| {
+                obj.get("date")
+                    .and_then(|d| d.as_str())
+                    .and_then(|s| chrono_to_unix(s))
+            });
 
             out.push(OpportunityUpsert {
                 source: "remoteok".into(),

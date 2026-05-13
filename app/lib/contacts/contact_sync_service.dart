@@ -67,8 +67,8 @@ class ContactSyncService {
       // Extract emails with explicit type handling
       final emails = <String>[];
       for (final email in contact.emails) {
-        final address = email.address?.trim().toLowerCase();
-        if (address != null && address.isNotEmpty) {
+        final address = email.address.trim().toLowerCase();
+        if (address.isNotEmpty) {
           emails.add(address);
         }
       }
@@ -76,8 +76,8 @@ class ContactSyncService {
       // Extract phone numbers (for future matching)
       final phones = <String>[];
       for (final phone in contact.phones) {
-        final number = phone.number?.replaceAll(RegExp(r'[^\d+]'), '');
-        if (number != null && number.isNotEmpty) {
+        final number = phone.number.replaceAll(RegExp(r'[^\d+]'), '');
+        if (number.isNotEmpty) {
           phones.add(number);
         }
       }

@@ -102,7 +102,7 @@ class Sealed {
     final n = m['content_nonce'];
     final c = m['content_ciphertext'];
     if (n == null || c == null) {
-      throw FormatException('Sealed.fromBase64Map: missing fields');
+      throw const FormatException('Sealed.fromBase64Map: missing fields');
     }
     return Sealed(
       nonce: Uint8List.fromList(base64Decode(n)),

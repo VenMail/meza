@@ -374,10 +374,10 @@ class _MetaRow extends StatelessWidget {
         ],
         if (model.hasAttachments) ...[
           const SizedBox(width: 12),
-          _GlyphLabel(label: 'attachment'),
+          const _GlyphLabel(label: 'attachment'),
         ],
         const Spacer(),
-        Icon(
+        const Icon(
           Icons.chevron_right,
           size: 18,
           color: MezaColors.inkSubtle,

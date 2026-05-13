@@ -43,7 +43,9 @@ pub mod types;
 
 pub use engine::{recommend, EngineError, GrowthLlm};
 pub use extractor::{extract_batch, ExtractorError, LlmExtractor, RedactedThread};
-pub use persona::{classify as classify_persona, upgrade_with_social_signals, PersonaError, WikipediaClient};
+pub use persona::{
+    classify as classify_persona, upgrade_with_social_signals, PersonaError, WikipediaClient,
+};
 pub use social::{detect as detect_social, EmailSignal};
 pub use types::{
     CareerEvent, CareerEventId, CareerEventKind, GrowthAction, GrowthDimension,

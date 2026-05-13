@@ -128,7 +128,11 @@ fn render_soul(out: &mut String, soul: &SoulProfile) {
         .iter()
         .filter(|r| r.closeness >= 0.4)
         .collect();
-    key_rels.sort_by(|a, b| b.closeness.partial_cmp(&a.closeness).unwrap_or(std::cmp::Ordering::Equal));
+    key_rels.sort_by(|a, b| {
+        b.closeness
+            .partial_cmp(&a.closeness)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
 
     if !key_rels.is_empty() {
         out.push_str("KEY RELATIONSHIPS:\n");
@@ -347,7 +351,11 @@ mod tests {
             user_id: uid,
             account_id: aid,
             account_label: "work".into(),
-            soul: if with_soul { Some(sample_soul(uid, aid)) } else { None },
+            soul: if with_soul {
+                Some(sample_soul(uid, aid))
+            } else {
+                None
+            },
             pending_replies: vec![PendingThread {
                 thread_id: "t1".into(),
                 subject_summary: "Q2 proposal review".into(),
@@ -393,8 +401,14 @@ mod tests {
     fn soul_section_contains_identity_and_patterns() {
         let out = render(&sample_map(true), 0);
         assert!(out.contains("Founder at B2B SaaS"), "role missing");
-        assert!(out.contains("Partnership proposals"), "outreach pattern missing");
-        assert!(out.contains("Job referral requests"), "inbound pattern missing");
+        assert!(
+            out.contains("Partnership proposals"),
+            "outreach pattern missing"
+        );
+        assert!(
+            out.contains("Job referral requests"),
+            "inbound pattern missing"
+        );
         assert!(out.contains("John D (VC)"), "key relationship missing");
         assert!(out.contains("→ you initiate"), "direction missing");
     }
@@ -410,7 +424,10 @@ mod tests {
         let out = render(&sample_map(true), 0);
         assert!(out.contains("Q2 proposal"), "pending thread missing");
         assert!(out.contains("mentor@example.com"), "cold contact missing");
-        assert!(out.contains("Conference invitation"), "career signal missing");
+        assert!(
+            out.contains("Conference invitation"),
+            "career signal missing"
+        );
         assert!(out.contains("72%"), "reply rate missing");
     }
 

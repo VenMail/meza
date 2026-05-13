@@ -85,13 +85,12 @@ impl SqliteOpportunityCatalog {
 impl OpportunityCatalog for SqliteOpportunityCatalog {
     async fn upsert(&self, spec: OpportunityUpsert) -> StoreResult<String> {
         let now = now_unix();
-        let existing: Option<(String,)> = sqlx::query_as(
-            "SELECT id FROM opportunity WHERE source = ? AND external_id = ?",
-        )
-        .bind(&spec.source)
-        .bind(&spec.external_id)
-        .fetch_optional(&self.pool)
-        .await?;
+        let existing: Option<(String,)> =
+            sqlx::query_as("SELECT id FROM opportunity WHERE source = ? AND external_id = ?")
+                .bind(&spec.source)
+                .bind(&spec.external_id)
+                .fetch_optional(&self.pool)
+                .await?;
 
         let id = match existing {
             Some((id,)) => id,
@@ -141,8 +140,20 @@ impl OpportunityCatalog for SqliteOpportunityCatalog {
 
     async fn get(&self, id: &str) -> StoreResult<Option<Opportunity>> {
         let row: Option<(
-            String, String, String, String, String, String, String, i64,
-            String, String, String, Option<i64>, Option<i64>, i64,
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            i64,
+            String,
+            String,
+            String,
+            Option<i64>,
+            Option<i64>,
+            i64,
         )> = sqlx::query_as(
             r"SELECT id, source, external_id, kind, title, organization, location,
                      remote, summary, apply_url, tags, closes_at_unix,
@@ -158,8 +169,20 @@ impl OpportunityCatalog for SqliteOpportunityCatalog {
     async fn list(&self, q: OpportunityQuery) -> StoreResult<Vec<Opportunity>> {
         let limit = q.limit.clamp(1, 200);
         let mut rows: Vec<(
-            String, String, String, String, String, String, String, i64,
-            String, String, String, Option<i64>, Option<i64>, i64,
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            String,
+            i64,
+            String,
+            String,
+            String,
+            Option<i64>,
+            Option<i64>,
+            i64,
         )>;
 
         if let Some(text) = q.query.as_ref().filter(|s| !s.trim().is_empty()) {
@@ -203,8 +226,22 @@ impl OpportunityCatalog for SqliteOpportunityCatalog {
 }
 
 fn hydrate(
-    r: (String, String, String, String, String, String, String, i64, String,
-        String, String, Option<i64>, Option<i64>, i64),
+    r: (
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        String,
+        i64,
+        String,
+        String,
+        String,
+        Option<i64>,
+        Option<i64>,
+        i64,
+    ),
 ) -> Opportunity {
     Opportunity {
         id: r.0,
@@ -235,7 +272,12 @@ fn sanitize_fts(raw: &str) -> String {
         }
     }
     out.split_whitespace()
-        .filter(|t| !matches!(t.to_ascii_uppercase().as_str(), "AND" | "OR" | "NOT" | "NEAR"))
+        .filter(|t| {
+            !matches!(
+                t.to_ascii_uppercase().as_str(),
+                "AND" | "OR" | "NOT" | "NEAR"
+            )
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -255,14 +297,9 @@ pub struct OpportunityUserState {
 pub trait OpportunityStateStore: Send + Sync {
     async fn set_status(&self, opportunity_id: &str, status: &str) -> StoreResult<()>;
 
-    async fn link_apply_assist(
-        &self,
-        opportunity_id: &str,
-        job_id: &str,
-    ) -> StoreResult<()>;
+    async fn link_apply_assist(&self, opportunity_id: &str, job_id: &str) -> StoreResult<()>;
 
-    async fn get(&self, opportunity_id: &str)
-        -> StoreResult<Option<OpportunityUserState>>;
+    async fn get(&self, opportunity_id: &str) -> StoreResult<Option<OpportunityUserState>>;
 }
 
 pub struct SqliteOpportunityStateStore {
@@ -300,11 +337,7 @@ impl OpportunityStateStore for SqliteOpportunityStateStore {
         Ok(())
     }
 
-    async fn link_apply_assist(
-        &self,
-        opportunity_id: &str,
-        job_id: &str,
-    ) -> StoreResult<()> {
+    async fn link_apply_assist(&self, opportunity_id: &str, job_id: &str) -> StoreResult<()> {
         let now = now_unix();
         sqlx::query(
             r"INSERT INTO opportunity_user_state
@@ -323,20 +356,16 @@ impl OpportunityStateStore for SqliteOpportunityStateStore {
         Ok(())
     }
 
-    async fn get(
-        &self,
-        opportunity_id: &str,
-    ) -> StoreResult<Option<OpportunityUserState>> {
-        let row: Option<(String, String, Option<String>, Option<i64>, i64)> =
-            sqlx::query_as(
-                r"SELECT opportunity_id, status, apply_assist_job_id,
+    async fn get(&self, opportunity_id: &str) -> StoreResult<Option<OpportunityUserState>> {
+        let row: Option<(String, String, Option<String>, Option<i64>, i64)> = sqlx::query_as(
+            r"SELECT opportunity_id, status, apply_assist_job_id,
                          applied_at_unix, updated_at_unix
                   FROM opportunity_user_state
                   WHERE opportunity_id = ?",
-            )
-            .bind(opportunity_id)
-            .fetch_optional(&self.pool)
-            .await?;
+        )
+        .bind(opportunity_id)
+        .fetch_optional(&self.pool)
+        .await?;
         Ok(row.map(|r| OpportunityUserState {
             opportunity_id: r.0,
             status: r.1,

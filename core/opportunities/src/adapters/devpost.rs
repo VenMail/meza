@@ -28,7 +28,9 @@ impl OpportunitySource for DevpostSource {
 
         let mut out = Vec::with_capacity(arr.len());
         for h in arr {
-            let Some(id) = h.get("id").and_then(Value::as_i64) else { continue };
+            let Some(id) = h.get("id").and_then(Value::as_i64) else {
+                continue;
+            };
             let title = h
                 .get("title")
                 .and_then(Value::as_str)

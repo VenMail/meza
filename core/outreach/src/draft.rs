@@ -103,10 +103,15 @@ pub enum OutreachError {
     #[error("outreach: draft not found: {0:?}")]
     NotFound(DraftId),
     #[error("outreach: draft is in state {state:?}, cannot {op}")]
-    InvalidTransition { state: DraftStatus, op: &'static str },
+    InvalidTransition {
+        state: DraftStatus,
+        op: &'static str,
+    },
     #[error("outreach: draft body is empty")]
     EmptyBody,
-    #[error("outreach: first-contact handshake required — call with acknowledge_first_contact=true")]
+    #[error(
+        "outreach: first-contact handshake required — call with acknowledge_first_contact=true"
+    )]
     FirstContactHandshakeRequired,
     #[error("outreach: grant {0:?} is not active (revoked or missing)")]
     GrantNotActive(ConsentGrantId),

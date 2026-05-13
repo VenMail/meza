@@ -192,7 +192,9 @@ mod tests {
     fn det_rand() -> impl FnMut() -> u8 {
         let mut s: u64 = 0x0123_4567_89ab_cdef;
         move || {
-            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            s = s
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             (s >> 56) as u8
         }
     }

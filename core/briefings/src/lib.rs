@@ -19,8 +19,9 @@ pub mod redact;
 pub mod types;
 
 pub use flashcards::{
-    ask_about_card, generate_flashcards, BriefingCard, BriefingCategory, BriefingSet, Confidence,
-    RecommendedAction, RecommendedActionKind,
+    ask_about_card, generate_flashcards, ActionPlan, ActionRisk, BriefingCard, BriefingCategory,
+    BriefingSet, Confidence, FeedbackState, ProviderOpPlan, RecommendedAction,
+    RecommendedActionKind, UndoPlan,
 };
 pub use personality::{build_personality, PersonalityDoc};
 pub use types::{EmailEnvelope, EmailLite};

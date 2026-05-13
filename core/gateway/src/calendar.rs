@@ -221,7 +221,7 @@ pub fn stable_icaluid(account_id: &str, mail_id: Option<&str>, start_unix: i64) 
     format!("mezaam-{}@mezaam.app", &hex.as_str()[..32])
 }
 
-fn unix_to_rfc3339_z(unix: i64) -> String {
+pub(crate) fn unix_to_rfc3339_z(unix: i64) -> String {
     let z = unix.div_euclid(86_400) + 719_468;
     let secs = unix.rem_euclid(86_400);
     let h = secs / 3600;

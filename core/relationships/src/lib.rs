@@ -23,8 +23,8 @@
 //! log per person) is provided by a [`scheduler::InteractionSource`] so
 //! the crate does not reach into storage directly.
 
-pub mod closeness;
 pub mod cadence;
+pub mod closeness;
 pub mod scheduler;
 
 pub use cadence::{Cadence, CadenceError, GapClass, MIN_CADENCE_DAYS, WINDOW_INTERACTIONS};
