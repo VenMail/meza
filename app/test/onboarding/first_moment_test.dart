@@ -3,8 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mezaam/design/tokens.dart';
 import 'package:mezaam/onboarding/first_moment.dart';
 
-Widget _host(Widget child) =>
-    MaterialApp(home: MezaTheme(child: child));
+Widget _host(Widget child) => MaterialApp(home: MezaTheme(child: child));
 
 void main() {
   testWidgets('invite step shows the warm prompt and ready button',

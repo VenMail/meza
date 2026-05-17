@@ -683,8 +683,8 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
 
         return RecommendedActionCard(
           action: RecommendedAction(
-            kind: RecommendedActionKind.reply,
-            verbLabel: 'Reply to ${widget.envelope.fromAddress}',
+            kind: _replyActionKind(record?.plan),
+            verbLabel: _replyVerbLabel(record?.plan),
             bodyDraft: text,
             rationale: record?.plan.reasoningSummary ??
                 'Drafted from cited thread context.',
@@ -714,6 +714,7 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
               MaterialPageRoute<void>(
                 builder: (_) => ConversationView(
                   subject: widget.envelope.subject,
+                  initialDraft: text,
                   participants: [
                     ConversationParticipant(
                       address: widget.envelope.fromAddress,
@@ -734,7 +735,7 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
                   onSendReply: (
                       {required String body,
                       required List<String> recipients}) async {
-                    await _queuePlan(record, body);
+                    await _queuePlan(record, body, recipients: recipients);
                     await _ackActed();
                   },
                 ),
@@ -761,7 +762,11 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
     );
   }
 
-  Future<void> _queuePlan(GatewayActionPlan? record, String body) async {
+  Future<void> _queuePlan(
+    GatewayActionPlan? record,
+    String body, {
+    List<String>? recipients,
+  }) async {
     final container = ProviderScope.containerOf(context);
     final store = await container.read(mailStoreProvider.future);
     final client = container.read(gatewayClientProvider);
@@ -769,11 +774,17 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
     final now = DateTime.now().millisecondsSinceEpoch;
     final plan = record?.plan;
     final ops = plan?.providerOps ?? const <ProviderOpPlan>[];
+    final requestedRecipients = _cleanRecipients(recipients);
+    final requestedOp =
+        requestedRecipients.length > 1 ? 'send_reply_all' : 'send_reply';
     final op = ops.firstWhere(
-      (op) => op.provider == 'mail' && op.op == 'send_reply',
+      (op) =>
+          op.provider == 'mail' &&
+          (op.op == requestedOp ||
+              (requestedRecipients.isEmpty && _isReplyOp(op.op))),
       orElse: () => ProviderOpPlan(
         provider: 'mail',
-        op: 'send_reply',
+        op: requestedOp,
         payload: <String, dynamic>{
           'message_id': widget.envelope.id,
           'thread_id': widget.envelope.threadId,
@@ -786,6 +797,13 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
     payload['body'] = body;
     payload['message_id'] = payload['message_id'] ?? widget.envelope.id;
     payload['thread_id'] = payload['thread_id'] ?? widget.envelope.threadId;
+    payload['subject'] = payload['subject'] ?? widget.envelope.subject;
+    if (requestedRecipients.isNotEmpty) {
+      payload['recipients'] = requestedRecipients;
+      payload['to'] = requestedRecipients.length == 1
+          ? requestedRecipients.single
+          : requestedRecipients;
+    }
     if (record != null) {
       payload['action_plan_id'] = record.plan.id;
       if (record.plannerRunId != null) {
@@ -810,6 +828,40 @@ class _RecommendedReplyCardState extends State<_RecommendedReplyCard> {
         feedbackState: 'approved',
       );
     }
+  }
+
+  RecommendedActionKind _replyActionKind(ActionPlan? plan) {
+    return _plannedReplyOp(plan) == 'send_reply_all'
+        ? RecommendedActionKind.replyAll
+        : RecommendedActionKind.reply;
+  }
+
+  String _replyVerbLabel(ActionPlan? plan) {
+    return _plannedReplyOp(plan) == 'send_reply_all'
+        ? 'Reply all'
+        : 'Reply to ${widget.envelope.fromAddress}';
+  }
+
+  String _plannedReplyOp(ActionPlan? plan) {
+    final ops = plan?.providerOps ?? const <ProviderOpPlan>[];
+    for (final op in ops) {
+      if (op.provider == 'mail' && _isReplyOp(op.op)) return op.op;
+    }
+    return 'send_reply';
+  }
+
+  bool _isReplyOp(String op) => op == 'send_reply' || op == 'send_reply_all';
+
+  List<String> _cleanRecipients(List<String>? recipients) {
+    if (recipients == null) return const [];
+    final seen = <String>{};
+    final out = <String>[];
+    for (final recipient in recipients) {
+      final clean = recipient.trim();
+      if (clean.isEmpty) continue;
+      if (seen.add(clean.toLowerCase())) out.add(clean);
+    }
+    return out;
   }
 
   RecommendationConfidence _cardConfidence(RecommendedConfidence? confidence) =>
@@ -903,12 +955,37 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
   @override
   void initState() {
     super.initState();
+    _fetchFuture = _fetchFullMessage();
+  }
+
+  Future<Map<String, dynamic>?> _fetchFullMessage() async {
     final client = ref.read(gatewayClientProvider);
     final userId = ref.read(currentUserIdProvider);
-    _fetchFuture = client.mailMessage(
+    final primary = await client.mailMessage(
       userId: userId,
       messageId: widget.envelope.id,
     );
+    if (_hasFetchedBody(primary)) return primary;
+
+    // Older local caches can hold a synthetic local id while the provider
+    // body endpoint expects the Gmail/IMAP uid. Try that before giving up so
+    // "Read full email" remains useful across cache migrations.
+    final uid = widget.envelope.messageUid.trim();
+    if (uid.isNotEmpty && uid != widget.envelope.id) {
+      final byUid = await client.mailMessage(userId: userId, messageId: uid);
+      if (_hasFetchedBody(byUid)) return byUid;
+    }
+    return primary;
+  }
+
+  bool _hasFetchedBody(Map<String, dynamic>? data) {
+    final text = ((data?['body_text'] as String?) ?? '').trim();
+    final html = ((data?['body_html'] as String?) ?? '').trim();
+    return text.isNotEmpty || html.isNotEmpty;
+  }
+
+  void _retry() {
+    setState(() => _fetchFuture = _fetchFullMessage());
   }
 
   @override
@@ -951,6 +1028,7 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
               : (bodyHtml.isNotEmpty
                   ? _htmlToPlain(bodyHtml)
                   : env.bodyPreview);
+          final fullBodyUnavailable = bodyText.isEmpty && bodyHtml.isEmpty;
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
             children: [
@@ -962,6 +1040,10 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
               ),
               const SizedBox(height: 16),
               _ExpandedActionGrid(envelope: env),
+              if (fullBodyUnavailable) ...[
+                const SizedBox(height: 12),
+                _PreviewOnlyNotice(onRetry: _retry),
+              ],
               const SizedBox(height: 12),
               SelectableText(
                 body.isEmpty ? '(no body)' : body,
@@ -1067,6 +1149,49 @@ class _EmailFullViewState extends ConsumerState<EmailFullView> {
     final mm = dt.month.toString().padLeft(2, '0');
     final dd = dt.day.toString().padLeft(2, '0');
     return '${dt.year}-$mm-$dd';
+  }
+}
+
+class _PreviewOnlyNotice extends StatelessWidget {
+  const _PreviewOnlyNotice({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: MezaColors.surfaceOverlay,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: MezaColors.accentEmber.withValues(alpha: 0.24),
+        ),
+      ),
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.info_outline_rounded,
+            size: 18,
+            color: MezaColors.accentEmber,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Showing cached preview. Meza could not fetch the provider body yet.',
+              style: MezaTypography.bodySmall.copyWith(
+                color: MezaColors.inkMuted,
+                height: 1.3,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: onRetry,
+            child: const Text('Retry'),
+          ),
+        ],
+      ),
+    );
   }
 }
 

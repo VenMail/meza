@@ -51,6 +51,13 @@ CATEGORIES:
   "career"         — work, business, projects, clients, deals, ops
   "news_interests" — newsletters, industry news, articles, subscriptions
 
+STRICT CATEGORY RULES:
+- If an envelope is marked [bulk/news], it MUST be "news_interests" unless it is a direct reply from a human contact.
+- Newsletters, alerts, digests, market reports, product updates, notifications, and automated security/login notices are never "personal" or "career".
+- "personal" requires a human relationship signal: family, friend, close contact, social invitation, check-in, or direct personal reply.
+- "career" requires a concrete work/business signal: client, colleague, deal, hiring, project, invoice, meeting, proposal, contract, partnership, support request, or operational decision.
+- When unsure between career and news, choose "news_interests"; when unsure between personal and career, choose "career" only if a work/business obligation is explicit.
+
 For scores ≥ 6, include the sender in relationship_map.
 
 Output ONLY valid JSON, no code fences, no extra text:
@@ -152,6 +159,14 @@ fn days_ago_str(unix: i64) -> String {
 fn normalize_ranked(output: &mut TriageOutput, envelopes: &[EmailEnvelope]) {
     let by_id: HashMap<&str, &EmailEnvelope> =
         envelopes.iter().map(|e| (e.id.as_str(), e)).collect();
+    let mut sender_counts: HashMap<String, usize> = HashMap::new();
+    for env in envelopes {
+        let sender = env.from_address.trim().to_ascii_lowercase();
+        if sender.is_empty() {
+            continue;
+        }
+        *sender_counts.entry(sender).or_default() += 1;
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -182,6 +197,44 @@ fn normalize_ranked(output: &mut TriageOutput, envelopes: &[EmailEnvelope]) {
             ranked.score = ranked.score.min(5);
         }
 
+        if is_automated_or_subscription(&subject, &snippet, &sender) {
+            ranked.category = "news_interests".to_owned();
+            ranked.action_needed = false;
+            ranked.urgency = "low".to_owned();
+            ranked.score = ranked.score.min(5);
+        } else if ranked.category == "personal"
+            && !env.is_reply
+            && sender_counts.get(&sender).copied().unwrap_or(0) >= 3
+            && !is_personal_signal(&subject, &snippet)
+            && !is_career_signal(&subject, &snippet, &sender)
+            && is_repeated_promo_or_noise(&subject, &snippet, &sender)
+        {
+            ranked.category = "news_interests".to_owned();
+            ranked.action_needed = false;
+            ranked.urgency = "low".to_owned();
+            ranked.score = ranked.score.min(4);
+        } else if ranked.category == "personal"
+            && !is_personal_signal(&subject, &snippet)
+            && is_career_signal(&subject, &snippet, &sender)
+        {
+            ranked.category = "career".to_owned();
+        } else if ranked.category == "personal"
+            && !is_personal_signal(&subject, &snippet)
+            && is_news_or_content_signal(&subject, &snippet, &sender)
+        {
+            ranked.category = "news_interests".to_owned();
+        }
+
+        if ranked.category == "career"
+            && !is_career_signal(&subject, &snippet, &sender)
+            && is_news_or_content_signal(&subject, &snippet, &sender)
+        {
+            ranked.category = "news_interests".to_owned();
+            ranked.action_needed = false;
+            ranked.urgency = "low".to_owned();
+            ranked.score = ranked.score.min(6);
+        }
+
         if is_stale_relative_meeting(&subject, &snippet, env.date_unix, now) {
             ranked.score = ranked.score.min(3);
             ranked.urgency = "low".to_owned();
@@ -189,6 +242,119 @@ fn normalize_ranked(output: &mut TriageOutput, envelopes: &[EmailEnvelope]) {
             ranked.needs_full_body = false;
         }
     }
+}
+
+fn is_automated_or_subscription(subject: &str, snippet: &str, sender: &str) -> bool {
+    let text = format!("{subject} {snippet} {sender}");
+    let local = sender.split('@').next().unwrap_or("");
+    local.contains("noreply")
+        || local.contains("no-reply")
+        || local.contains("notification")
+        || local.contains("newsletter")
+        || local.contains("digest")
+        || text.contains("unsubscribe")
+        || text.contains("newsletter")
+        || text.contains("digest")
+        || text.contains("market report")
+        || text.contains("market summary")
+        || text.contains("google alert")
+        || text.contains("product update")
+        || text.contains("weekly update")
+        || text.contains("daily update")
+}
+
+fn is_news_or_content_signal(subject: &str, snippet: &str, sender: &str) -> bool {
+    let text = format!("{subject} {snippet} {sender}");
+    text.contains("newsletter")
+        || text.contains("digest")
+        || text.contains("report")
+        || text.contains("update")
+        || text.contains("article")
+        || text.contains("webinar")
+        || text.contains("substack")
+        || text.contains("producthunt")
+        || text.contains("quora")
+}
+
+fn is_repeated_promo_or_noise(subject: &str, snippet: &str, sender: &str) -> bool {
+    let text = format!("{subject} {snippet} {sender}");
+    [
+        "sale",
+        "deal",
+        "promo",
+        "offer",
+        "discount",
+        "limited time",
+        "claim",
+        "free",
+        "expires",
+        "reminder",
+        "learn more",
+        "webinar",
+        "event",
+        "community update",
+        "new post",
+        "new article",
+        "roundup",
+        "curated",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
+}
+
+fn is_personal_signal(subject: &str, snippet: &str) -> bool {
+    let text = format!("{subject} {snippet}");
+    [
+        "family",
+        "friend",
+        "birthday",
+        "wedding",
+        "dinner",
+        "lunch",
+        "hang out",
+        "checking in",
+        "check in",
+        "miss you",
+        "congrats",
+        "congratulations",
+        "personal",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
+}
+
+fn is_career_signal(subject: &str, snippet: &str, sender: &str) -> bool {
+    let text = format!("{subject} {snippet} {sender}");
+    [
+        "client",
+        "customer",
+        "project",
+        "proposal",
+        "contract",
+        "invoice",
+        "payment",
+        "meeting",
+        "schedule",
+        "interview",
+        "hiring",
+        "candidate",
+        "job",
+        "role",
+        "partnership",
+        "deal",
+        "demo",
+        "launch",
+        "roadmap",
+        "support",
+        "request",
+        "approval",
+        "decision",
+        "deadline",
+        "quote",
+        "rfp",
+    ]
+    .iter()
+    .any(|needle| text.contains(needle))
 }
 
 fn is_security_or_auth_notice(subject: &str, snippet: &str, sender: &str) -> bool {
@@ -398,5 +564,88 @@ mod tests {
         assert_eq!(item.urgency, "low");
         assert!(!item.action_needed);
         assert!(item.score <= 3);
+    }
+
+    #[test]
+    fn repeated_promo_sender_cannot_stay_personal() {
+        let envelopes = vec![
+            env(
+                "p1",
+                "Limited time offer",
+                "Claim your discount before it expires.",
+                "jane@example.com",
+                60,
+            ),
+            env(
+                "p2",
+                "New event reminder",
+                "Learn more and reserve your seat.",
+                "jane@example.com",
+                120,
+            ),
+            env(
+                "p3",
+                "Free webinar",
+                "Join the event and claim the offer.",
+                "jane@example.com",
+                180,
+            ),
+        ];
+        let mut out = TriageOutput {
+            ranked: vec![
+                ranked("p1", "personal"),
+                ranked("p2", "personal"),
+                ranked("p3", "personal"),
+            ],
+            relationship_map: Vec::new(),
+        };
+
+        normalize_ranked(&mut out, &envelopes);
+
+        for item in &out.ranked {
+            assert_eq!(item.category, "news_interests");
+            assert_eq!(item.urgency, "low");
+            assert!(!item.action_needed);
+            assert!(item.score <= 4);
+        }
+    }
+
+    #[test]
+    fn repeated_real_checkins_can_remain_personal() {
+        let envelopes = vec![
+            env(
+                "c1",
+                "Checking in",
+                "Just checking in after lunch.",
+                "mom@example.com",
+                60,
+            ),
+            env(
+                "c2",
+                "Dinner",
+                "Family dinner this weekend?",
+                "mom@example.com",
+                120,
+            ),
+            env(
+                "c3",
+                "Birthday photos",
+                "Loved the birthday photos.",
+                "mom@example.com",
+                180,
+            ),
+        ];
+        let mut out = TriageOutput {
+            ranked: vec![
+                ranked("c1", "personal"),
+                ranked("c2", "personal"),
+                ranked("c3", "personal"),
+            ],
+            relationship_map: Vec::new(),
+        };
+
+        normalize_ranked(&mut out, &envelopes);
+
+        assert!(out.ranked.iter().all(|item| item.category == "personal"));
     }
 }

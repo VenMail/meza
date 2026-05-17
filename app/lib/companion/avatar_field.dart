@@ -43,11 +43,11 @@ class AvatarField extends StatefulWidget {
 }
 
 enum AvatarState {
-  idle,        // ~12 bpm breathing
-  listening,   // ~18 bpm, more alert
-  speaking,    // phoneme amplitude active
+  idle, // ~12 bpm breathing
+  listening, // ~18 bpm, more alert
+  speaking, // phoneme amplitude active
   remembering, // ~8 bpm, slower, deeper
-  quiet,       // minimal presence
+  quiet, // minimal presence
 }
 
 class _AvatarFieldState extends State<AvatarField>
@@ -83,13 +83,13 @@ class _AvatarFieldState extends State<AvatarField>
     _shaderProbed = true;
     if (!await canUseShaderOrb()) return;
     try {
-      final program =
-          await ui.FragmentProgram.fromAsset('shaders/orb.frag');
+      final program = await ui.FragmentProgram.fromAsset('shaders/orb.frag');
       if (!mounted) return;
       setState(() => _program = program);
     } catch (err, st) {
       // Shader load failed — stay on the painter. Log once; never throw.
-      debugPrint('AvatarField shader load failed, using painter fallback: $err');
+      debugPrint(
+          'AvatarField shader load failed, using painter fallback: $err');
       debugPrintStack(stackTrace: st);
     }
   }
@@ -156,10 +156,9 @@ class _AvatarFieldState extends State<AvatarField>
                       speakValue: widget.state == AvatarState.speaking
                           ? _speak.value
                           : 0,
-                      seconds: DateTime.now()
-                              .difference(_mountedAt)
-                              .inMilliseconds /
-                          1000.0,
+                      seconds:
+                          DateTime.now().difference(_mountedAt).inMilliseconds /
+                              1000.0,
                     )
                   : _PainterOrbPainter(
                       gradient: gradient,
@@ -268,7 +267,8 @@ class _PainterOrbPainter extends CustomPainter {
       ..shader = RadialGradient(
         colors: [color0.withOpacity(0.30), color0.withOpacity(0)],
         stops: const [0, 1],
-      ).createShader(Rect.fromCircle(center: center, radius: wobbleRadius * 1.5));
+      ).createShader(
+          Rect.fromCircle(center: center, radius: wobbleRadius * 1.5));
     canvas.drawCircle(center, wobbleRadius * 1.5, outerPaint);
 
     // Mid body.

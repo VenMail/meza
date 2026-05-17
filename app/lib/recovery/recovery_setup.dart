@@ -56,81 +56,81 @@ class _RecoverySetupScreenState extends State<RecoverySetupScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-          _ExplainerBlock(),
-          const SizedBox(height: 32),
-          const _SectionLabel('trusted contacts'),
-          const SizedBox(height: 8),
-          Text(
-            'if you lose this device, two of these three can help you recover. '
-            'you can change them anytime.',
-            style: MezaTypography.bodySmall.copyWith(
-              color: MezaColors.inkMuted,
-            ),
-          ),
-          const SizedBox(height: 16),
-          for (int i = 0; i < _trustees.length; i++)
-            _TrusteeRow(
-              index: i + 1,
-              channel: _trustees[i],
-              onChange: (c) => setState(() => _trustees[i] = c),
-              onRemove: () => setState(() => _trustees.removeAt(i)),
-            ),
-          if (_trustees.length < 3)
-            _AddTrusteeButton(onAdd: (c) => setState(() => _trustees.add(c))),
-          const SizedBox(height: 32),
-          const _SectionLabel('quiz topics'),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            value: _allowSensitive,
-            onChanged: (v) => setState(() => _allowSensitive = v),
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              'include sensitive topics',
-              style: MezaTypography.bodyMedium.copyWith(
-                color: MezaColors.inkPrimary,
-              ),
-            ),
-            subtitle: Text(
-              'health, finances, relationships. off by default.',
+            _ExplainerBlock(),
+            const SizedBox(height: 32),
+            const _SectionLabel('trusted contacts'),
+            const SizedBox(height: 8),
+            Text(
+              'if you lose this device, two of these three can help you recover. '
+              'you can change them anytime.',
               style: MezaTypography.bodySmall.copyWith(
                 color: MezaColors.inkMuted,
               ),
             ),
-            activeThumbColor: MezaColors.accentEmerald,
-          ),
-          const SizedBox(height: 40),
-          ElevatedButton(
-            onPressed: _trustees.length >= 2
-                ? () => Navigator.of(context).pop(
-                      RecoverySetupResult(
-                        trusteeChannels: List<String>.from(_trustees),
-                        allowSensitiveQuizTopics: _allowSensitive,
-                      ),
-                    )
-                : null,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: MezaColors.accentEmerald,
-              foregroundColor: MezaColors.surfaceVoid,
-              disabledBackgroundColor: MezaColors.surfaceOverlay,
-              disabledForegroundColor: MezaColors.inkSubtle,
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+            const SizedBox(height: 16),
+            for (int i = 0; i < _trustees.length; i++)
+              _TrusteeRow(
+                index: i + 1,
+                channel: _trustees[i],
+                onChange: (c) => setState(() => _trustees[i] = c),
+                onRemove: () => setState(() => _trustees.removeAt(i)),
+              ),
+            if (_trustees.length < 3)
+              _AddTrusteeButton(onAdd: (c) => setState(() => _trustees.add(c))),
+            const SizedBox(height: 32),
+            const _SectionLabel('quiz topics'),
+            const SizedBox(height: 8),
+            SwitchListTile(
+              value: _allowSensitive,
+              onChanged: (v) => setState(() => _allowSensitive = v),
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                'include sensitive topics',
+                style: MezaTypography.bodyMedium.copyWith(
+                  color: MezaColors.inkPrimary,
+                ),
+              ),
+              subtitle: Text(
+                'health, finances, relationships. off by default.',
+                style: MezaTypography.bodySmall.copyWith(
+                  color: MezaColors.inkMuted,
+                ),
+              ),
+              activeThumbColor: MezaColors.accentEmerald,
+            ),
+            const SizedBox(height: 40),
+            ElevatedButton(
+              onPressed: _trustees.length >= 2
+                  ? () => Navigator.of(context).pop(
+                        RecoverySetupResult(
+                          trusteeChannels: List<String>.from(_trustees),
+                          allowSensitiveQuizTopics: _allowSensitive,
+                        ),
+                      )
+                  : null,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: MezaColors.accentEmerald,
+                foregroundColor: MezaColors.surfaceVoid,
+                disabledBackgroundColor: MezaColors.surfaceOverlay,
+                disabledForegroundColor: MezaColors.inkSubtle,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: const Text('save recovery'),
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: Text(
+                _trustees.length < 2
+                    ? 'pick at least two trusted contacts'
+                    : 'you can change this later in settings',
+                style: MezaTypography.labelSmall.copyWith(
+                  color: MezaColors.inkSubtle,
+                ),
               ),
             ),
-            child: const Text('save recovery'),
-          ),
-          const SizedBox(height: 8),
-          Center(
-            child: Text(
-              _trustees.length < 2
-                  ? 'pick at least two trusted contacts'
-                  : 'you can change this later in settings',
-              style: MezaTypography.labelSmall.copyWith(
-                color: MezaColors.inkSubtle,
-              ),
-            ),
-          ),
           ],
         ),
       ),
@@ -239,8 +239,7 @@ class _TrusteeRow extends StatelessWidget {
             },
           ),
           IconButton(
-            icon: const Icon(Icons.close,
-                size: 18, color: MezaColors.inkMuted),
+            icon: const Icon(Icons.close, size: 18, color: MezaColors.inkMuted),
             onPressed: onRemove,
             tooltip: 'remove',
             splashRadius: 20,

@@ -12,10 +12,10 @@ import 'package:flutter/material.dart';
 /// The four Google brand colours (as of 2015 refresh, used by the
 /// one-letter G-on-white mark everywhere).
 class _GoogleBrand {
-  static const blue   = Color(0xFF4285F4);
-  static const red    = Color(0xFFEA4335);
+  static const blue = Color(0xFF4285F4);
+  static const red = Color(0xFFEA4335);
   static const yellow = Color(0xFFFBBC05);
-  static const green  = Color(0xFF34A853);
+  static const green = Color(0xFF34A853);
 }
 
 class GoogleGlyph extends StatelessWidget {
@@ -54,22 +54,34 @@ class _GooglePainter extends CustomPainter {
 
     // Blue: top-right quadrant (12→3 o'clock) plus part of the bar.
     canvas.drawArc(
-      rect, -math.pi / 2, math.pi / 2 + 0.15, false,
+      rect,
+      -math.pi / 2,
+      math.pi / 2 + 0.15,
+      false,
       paint..color = _GoogleBrand.blue,
     );
     // Green: 3→6 o'clock.
     canvas.drawArc(
-      rect, 0.15 - 0.05, math.pi / 2, false,
+      rect,
+      0.15 - 0.05,
+      math.pi / 2,
+      false,
       paint..color = _GoogleBrand.green,
     );
     // Yellow: 6→9 o'clock.
     canvas.drawArc(
-      rect, math.pi / 2, math.pi / 2, false,
+      rect,
+      math.pi / 2,
+      math.pi / 2,
+      false,
       paint..color = _GoogleBrand.yellow,
     );
     // Red: 9→12 o'clock.
     canvas.drawArc(
-      rect, math.pi, math.pi / 2, false,
+      rect,
+      math.pi,
+      math.pi / 2,
+      false,
       paint..color = _GoogleBrand.red,
     );
 
@@ -93,8 +105,10 @@ class _GooglePainter extends CustomPainter {
     final notch = Paint()..color = Colors.white;
     canvas.drawRect(
       Rect.fromLTWH(
-        barR - s * 0.06, barY - s * 0.02,
-        s * 0.06, barH + s * 0.04,
+        barR - s * 0.06,
+        barY - s * 0.02,
+        s * 0.06,
+        barH + s * 0.04,
       ),
       notch,
     );
@@ -135,8 +149,10 @@ class _EnvelopePainter extends CustomPainter {
 
     final pad = size.width * 0.12;
     final rect = Rect.fromLTRB(
-      pad, pad + size.height * 0.06,
-      size.width - pad, size.height - pad,
+      pad,
+      pad + size.height * 0.06,
+      size.width - pad,
+      size.height - pad,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -183,8 +199,10 @@ class _VenmailPainter extends CustomPainter {
 
     final pad = size.width * 0.1;
     final rect = Rect.fromLTRB(
-      pad, pad + size.height * 0.1,
-      size.width - pad, size.height - pad,
+      pad,
+      pad + size.height * 0.1,
+      size.width - pad,
+      size.height - pad,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, Radius.circular(size.width * 0.08)),
@@ -233,15 +251,17 @@ class _AtPainter extends CustomPainter {
     final outer = size.shortestSide * 0.44;
     final inner = size.shortestSide * 0.16;
     // Outer near-circle, open on the bottom-right.
-    final outerRect =
-        Rect.fromCircle(center: centre, radius: outer);
+    final outerRect = Rect.fromCircle(center: centre, radius: outer);
     canvas.drawArc(outerRect, -0.3, math.pi * 1.75, false, p);
     // Inner 'a' shape — small circle
     canvas.drawCircle(centre, inner, p);
     // The tail that connects the outer arc into the a's bowl
     canvas.drawArc(
       Rect.fromCircle(center: centre, radius: inner * 1.4),
-      -math.pi / 3, math.pi, false, p,
+      -math.pi / 3,
+      math.pi,
+      false,
+      p,
     );
   }
 

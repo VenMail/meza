@@ -38,11 +38,11 @@ class EmailSummaryViewModel {
   final DateTime sentAt;
   final bool unread;
   final bool hasAttachments;
-  final int threadCount;            // 1 = single message; ≥2 = thread
-  final GeoTag? geo;                // origin_country / origin_city
+  final int threadCount; // 1 = single message; ≥2 = thread
+  final GeoTag? geo; // origin_country / origin_city
   final AuthState authState;
-  final ReasonTier? reasonTier;     // present iff this is a named-atom row
-  final String? namedAtomClause;    // ≤8-word verb clause from the pipeline
+  final ReasonTier? reasonTier; // present iff this is a named-atom row
+  final String? namedAtomClause; // ≤8-word verb clause from the pipeline
 
   const EmailSummaryViewModel({
     required this.id,
@@ -138,7 +138,10 @@ class _EmailSummaryCardState extends State<EmailSummaryCard> {
                   ),
                 Padding(
                   padding: EdgeInsets.fromLTRB(
-                    hasStripe ? 18 : 16, 14, 16, 14,
+                    hasStripe ? 18 : 16,
+                    14,
+                    16,
+                    14,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -164,11 +167,16 @@ class _EmailSummaryCardState extends State<EmailSummaryCard> {
 
   Color? _stripeColorFor(ReasonTier? tier) {
     switch (tier) {
-      case ReasonTier.action:        return MezaColors.accentEmber;
-      case ReasonTier.activeThread:  return MezaColors.accentEmerald;
-      case ReasonTier.openAsk:       return MezaColors.accentEmber.withOpacity(0.85);
-      case ReasonTier.checkIn:       return null; // ungrouped — no stripe
-      case null:                     return null;
+      case ReasonTier.action:
+        return MezaColors.accentEmber;
+      case ReasonTier.activeThread:
+        return MezaColors.accentEmerald;
+      case ReasonTier.openAsk:
+        return MezaColors.accentEmber.withOpacity(0.85);
+      case ReasonTier.checkIn:
+        return null; // ungrouped — no stripe
+      case null:
+        return null;
     }
   }
 }
@@ -189,9 +197,7 @@ class _SenderRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                model.displayName.isEmpty
-                    ? model.address
-                    : model.displayName,
+                model.displayName.isEmpty ? model.address : model.displayName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: MezaTypography.titleSmall.copyWith(
@@ -308,9 +314,8 @@ class _SubjectLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final subject = model.subject.trim().isEmpty
-        ? '(no subject)'
-        : model.subject;
+    final subject =
+        model.subject.trim().isEmpty ? '(no subject)' : model.subject;
     return Text(
       subject,
       maxLines: 1,
@@ -390,8 +395,8 @@ class _MetaRow extends StatelessWidget {
     final now = DateTime.now();
     final diff = now.difference(dt);
     if (diff.inMinutes < 60) return '${diff.inMinutes.clamp(1, 59)} m';
-    if (diff.inHours < 24)   return '${diff.inHours} h';
-    if (diff.inDays < 7)     return '${diff.inDays} d';
+    if (diff.inHours < 24) return '${diff.inHours} h';
+    if (diff.inDays < 7) return '${diff.inDays} d';
     return '${dt.year}-${_p(dt.month)}-${_p(dt.day)}';
   }
 
@@ -405,13 +410,13 @@ class _AuthDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (state) {
-      AuthState.pass    => MezaColors.accentEmerald.withOpacity(0.85),
-      AuthState.fail    => MezaColors.accentEmber.withOpacity(0.85),
+      AuthState.pass => MezaColors.accentEmerald.withOpacity(0.85),
+      AuthState.fail => MezaColors.accentEmber.withOpacity(0.85),
       AuthState.unknown => MezaColors.inkSubtle.withOpacity(0.55),
     };
     final tooltip = switch (state) {
-      AuthState.pass    => 'Sender domain verified',
-      AuthState.fail    => 'Sender domain failed authentication',
+      AuthState.pass => 'Sender domain verified',
+      AuthState.fail => 'Sender domain failed authentication',
       AuthState.unknown => 'Sender authentication unknown',
     };
     return Tooltip(

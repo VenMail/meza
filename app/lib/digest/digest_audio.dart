@@ -51,6 +51,7 @@ class DigestAudioPlayer {
       : _speech = controller == null ? null : SpeechDriver(controller);
 
   final SpeakerBackend _speaker;
+
   /// Optional viseme driver — when present, every spoken line also
   /// drives Meza's mouth in sync. When null, the player is a pure
   /// audio player (used by unit tests and the "silent" digest mode).

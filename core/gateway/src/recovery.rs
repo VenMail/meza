@@ -347,6 +347,11 @@ pub async fn handle_delete(
     }
     if let Some(store) = state.mail_sync.store.as_ref() {
         let _ = crate::understanding::hard_delete_user(store, &req.user_id.to_string()).await;
+        let _ = crate::mail_sync::hard_delete_user_mail_data(store, &req.user_id.to_string()).await;
+        let mut runners = state.mail_sync.runners.lock().await;
+        if let Some(stop) = runners.remove(&req.user_id.to_string()) {
+            let _ = stop.send(());
+        }
     }
     Ok(Json(DeleteResponse {
         deleted_user_id: req.user_id,

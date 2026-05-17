@@ -12,7 +12,8 @@ void main() {
       onDismiss: () {},
       onLinger: () {},
     )));
-    expect(find.textContaining('i was just thinking about Ade'), findsOneWidget);
+    expect(
+        find.textContaining('i was just thinking about Ade'), findsOneWidget);
     expect(find.textContaining('harbor'), findsOneWidget);
   });
 

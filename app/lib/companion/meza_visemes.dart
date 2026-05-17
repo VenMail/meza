@@ -53,7 +53,8 @@ class VisemeEvent {
 /// a real viseme track. Consumes a lowercased ASCII string and yields
 /// a best-effort stream of events. Not linguistically accurate — it's
 /// a "mouth is doing something plausible while words come out" fake.
-Iterable<VisemeEvent> fakeVisemesFromText(String text, {int msPerChar = 75}) sync* {
+Iterable<VisemeEvent> fakeVisemesFromText(String text,
+    {int msPerChar = 75}) sync* {
   // Chunk punctuation + whitespace as rests.
   for (final rune in text.toLowerCase().runes) {
     final ch = String.fromCharCode(rune);
@@ -163,21 +164,30 @@ class VisemeShape {
 
   static VisemeShape of(Viseme v) {
     switch (v) {
-      case Viseme.rest: return rest;
-      case Viseme.ahh:  return ahh;
-      case Viseme.eee:  return eee;
-      case Viseme.ohh:  return ohh;
-      case Viseme.ooo:  return ooo;
-      case Viseme.fv:   return fv;
-      case Viseme.lnt:  return lnt;
-      case Viseme.mbp:  return mbp;
+      case Viseme.rest:
+        return rest;
+      case Viseme.ahh:
+        return ahh;
+      case Viseme.eee:
+        return eee;
+      case Viseme.ohh:
+        return ohh;
+      case Viseme.ooo:
+        return ooo;
+      case Viseme.fv:
+        return fv;
+      case Viseme.lnt:
+        return lnt;
+      case Viseme.mbp:
+        return mbp;
     }
   }
 
   /// Linearly interpolate between two shapes. Used at viseme
   /// boundaries to avoid popping.
   static VisemeShape lerp(VisemeShape a, VisemeShape b, double t) {
-    final ringLen = a.ring.length < b.ring.length ? a.ring.length : b.ring.length;
+    final ringLen =
+        a.ring.length < b.ring.length ? a.ring.length : b.ring.length;
     final mixed = <(double, double)>[];
     for (var i = 0; i < ringLen; i++) {
       final ax = a.ring[i].$1, ay = a.ring[i].$2;

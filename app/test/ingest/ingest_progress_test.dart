@@ -10,8 +10,7 @@ void main() {
     expect(find.textContaining('nothing being brought in'), findsOneWidget);
   });
 
-  testWidgets('running batch uses "reading through quietly"',
-      (tester) async {
+  testWidgets('running batch uses "reading through quietly"', (tester) async {
     await tester.pumpWidget(_host(const IngestProgressScreen(
       batches: [
         IngestBatchView(

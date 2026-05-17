@@ -33,13 +33,14 @@ Future<void> primeWebPcmAudio() async {
 Future<bool> playWebPcm16(
   Uint8List pcm, {
   required int sampleRate,
+  double volume = 1.0,
 }) async {
   if (pcm.isEmpty) return false;
   await stopWebPcm16();
   final sampleCount = pcm.length ~/ 2;
   if (sampleCount == 0) return false;
 
-  return _playViaAudioElement(pcm, sampleRate, sampleCount);
+  return _playViaAudioElement(pcm, sampleRate, sampleCount, volume);
 }
 
 Future<void> stopWebPcm16() async {
@@ -65,6 +66,7 @@ Future<bool> _playViaAudioElement(
   Uint8List pcm,
   int sampleRate,
   int sampleCount,
+  double volume,
 ) async {
   final wav = _pcmToWav(pcm, sampleRate: sampleRate);
   final blob = html.Blob(<Object>[wav], 'audio/wav');
@@ -72,7 +74,8 @@ Future<bool> _playViaAudioElement(
   final element = html.AudioElement()
     ..src = url
     ..preload = 'auto'
-    ..autoplay = true;
+    ..autoplay = true
+    ..volume = volume.clamp(0.0, 1.0).toDouble();
   element.style.display = 'none';
   html.document.body?.append(element);
   _activeObjectUrl = url;

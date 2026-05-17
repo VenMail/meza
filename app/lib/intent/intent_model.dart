@@ -91,14 +91,14 @@ class AmbiguousIntent extends MezaIntent {
 /// presenting an [AmbiguousIntent] to the user.
 String intentLabel(MezaIntent intent) {
   return switch (intent) {
-    NewsDigestIntent()     => 'news digest',
-    MailBriefingIntent()   => 'check mail',
+    NewsDigestIntent() => 'news digest',
+    MailBriefingIntent() => 'check mail',
     ComposeIntent(:final personName) =>
-        personName != null ? 'message $personName' : 'compose message',
+      personName != null ? 'message $personName' : 'compose message',
     SearchIntent(:final query) => 'search for "$query"',
-    SleepIntent()          => 'go to sleep',
+    SleepIntent() => 'go to sleep',
     SkillInvocationIntent(:final skillId) => 'run $skillId',
-    ConversationIntent()   => 'chat with Meza',
-    AmbiguousIntent()      => '…',
+    ConversationIntent() => 'chat with Meza',
+    AmbiguousIntent() => '…',
   };
 }

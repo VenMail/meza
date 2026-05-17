@@ -28,8 +28,7 @@ class WebInstallBanner extends StatefulWidget {
 
 class _WebInstallBannerState extends State<WebInstallBanner> {
   static const _kClickedKey = 'meza.web.install_banner_clicked';
-  static const _apkUrl =
-      'https://meza.brainpad.me/download/mezaam-latest.apk';
+  static const _apkUrl = 'https://meza.brainpad.me/download/mezaam-latest.apk';
 
   bool _dismissed = false;
   bool _clicked = false;

@@ -117,6 +117,7 @@ List<MailInsight> _takeKind(
 List<MailInsight> _classifyMessage(MessageEnvelope message) {
   final text = _mailText(message);
   if (text.isEmpty) return const [];
+  if (_isAutomatedNotice(message, text)) return const [];
   final insights = <MailInsight>[];
   final ask = _firstMatch(text, _askPhrases);
   if (ask != null && !message.isOutbound && !message.isBulk) {
@@ -319,6 +320,72 @@ String _mailText(MessageEnvelope message) {
     message.subject,
     message.bodyPreview,
   ].where((s) => s.trim().isNotEmpty).join(' ').toLowerCase();
+}
+
+bool _isAutomatedNotice(MessageEnvelope message, String text) {
+  if (message.isBulk ||
+      message.listId != null ||
+      message.unsubscribeUrl != null) {
+    return true;
+  }
+  final address = message.fromAddress.trim().toLowerCase();
+  final local = address.contains('@') ? address.split('@').first : address;
+  final domain = address.contains('@') ? address.split('@').last : '';
+
+  // These notices often contain phrases like "confirm", "today", or "issue".
+  // Treating them as relationship work is what made command-center cards noisy.
+  const blockedLocalFragments = [
+    'no-reply',
+    'noreply',
+    'donotreply',
+    'do-not-reply',
+    'notification',
+    'alert',
+    'security',
+    'accounts',
+    'account',
+    'mailer-daemon',
+    'postmaster',
+  ];
+  if (blockedLocalFragments.any(local.contains)) return true;
+
+  const blockedDomainFragments = [
+    'accounts.google.com',
+    'google.com',
+    'googlemail.com',
+    'mail.instagram.com',
+    'facebookmail.com',
+    'twitter.com',
+    'x.com',
+    'linkedin.com',
+  ];
+  if (blockedDomainFragments
+      .any((d) => domain == d || domain.endsWith('.$d'))) {
+    return true;
+  }
+
+  const automatedTextSignals = [
+    'new login',
+    'sign-in',
+    'signin',
+    'signed in',
+    'login alert',
+    'security alert',
+    'verification code',
+    'verify your',
+    'password reset',
+    'two-factor',
+    '2fa',
+    'one-time code',
+    'otp',
+    'unusual activity',
+    'suspicious activity',
+    'was this you',
+    "wasn't you",
+    'if this was you',
+    'if you did not',
+  ];
+  return automatedTextSignals.any(text.contains);
 }
 
 String? _firstMatch(String text, List<String> phrases) {

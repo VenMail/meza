@@ -104,11 +104,27 @@ class _ScrollCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return Container(
       decoration: BoxDecoration(
-        color: MezaColors.surfaceRaised,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            MezaColors.accentEmber.withValues(alpha: 0.12),
+            MezaColors.surfaceRaised,
+            MezaColors.surfaceOverlay.withValues(alpha: 0.82),
+          ],
+          stops: const [0.0, 0.45, 1.0],
+        ),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: MezaColors.inkSubtle.withValues(alpha: 0.15),
+          color: MezaColors.accentEmber.withValues(alpha: 0.22),
         ),
+        boxShadow: [
+          BoxShadow(
+            color: MezaColors.accentEmber.withValues(alpha: 0.09),
+            blurRadius: 34,
+            offset: const Offset(0, 18),
+          ),
+        ],
       ),
       padding: const EdgeInsets.fromLTRB(22, 24, 22, 20),
       child: Column(
@@ -124,27 +140,39 @@ class _ScrollCard extends ConsumerWidget {
           const SizedBox(height: 10),
           Text(
             card.headline,
-            style: MezaTypography.displayMedium.copyWith(
+            style: MezaTypography.titleLarge.copyWith(
               color: MezaColors.inkPrimary,
               height: 1.15,
+              fontWeight: FontWeight.w700,
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
           Expanded(
             child: SingleChildScrollView(
-              child: Text(
-                card.body,
-                style: MezaTypography.bodyLarge.copyWith(
-                  color: MezaColors.inkPrimary,
-                  height: 1.5,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (card.primarySummary.isNotEmpty)
+                    _HeardSummary(text: card.primarySummary),
+                  if (card.screenLine.trim().isNotEmpty &&
+                      card.screenLine.trim() != card.primarySummary.trim()) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      card.screenLine,
+                      style: MezaTypography.bodyLarge.copyWith(
+                        color: MezaColors.inkMuted,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
           ),
-          if (card.citedEmailIds.isNotEmpty) ...[
+          if (card.evidenceEmailIds.isNotEmpty) ...[
             const SizedBox(height: 14),
             _ExploreButton(
-              count: card.citedEmailIds.length,
+              count: card.evidenceEmailIds.length,
               onTap: () => _openExplore(context, ref),
             ),
           ],
@@ -169,12 +197,77 @@ class _ScrollCard extends ConsumerWidget {
 
   Future<void> _openExplore(BuildContext context, WidgetRef ref) async {
     final store = ref.read(mailStoreProvider).asData?.value;
-    if (store == null) return;
-    final envelopes = await store.findByIds(card.citedEmailIds);
-    if (!context.mounted || envelopes.isEmpty) return;
+    if (store == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Mail cache is still loading')),
+      );
+      return;
+    }
+    final envelopes = await store.findByIds(card.evidenceEmailIds);
+    if (!context.mounted) return;
+    if (envelopes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cited mail is not on this device yet')),
+      );
+      return;
+    }
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => EmailExplorationView(card: card, envelopes: envelopes),
     ));
+  }
+}
+
+class _HeardSummary extends StatelessWidget {
+  const _HeardSummary({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 15, 16, 16),
+      decoration: BoxDecoration(
+        color: MezaColors.surfaceVoid.withValues(alpha: 0.34),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: MezaColors.accentEmber.withValues(alpha: 0.22),
+          width: 0.7,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.graphic_eq_rounded,
+                color: MezaColors.accentEmber,
+                size: 16,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Heard first',
+                style: MezaTypography.labelSmall.copyWith(
+                  color: MezaColors.accentEmber,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          Text(
+            text,
+            style: MezaTypography.bodyLarge.copyWith(
+              color: MezaColors.inkPrimary,
+              height: 1.46,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -211,7 +304,8 @@ class _ExploreButton extends StatelessWidget {
                 ),
               ),
             ),
-            const Icon(Icons.arrow_forward, size: 16, color: MezaColors.accentEmber),
+            const Icon(Icons.arrow_forward,
+                size: 16, color: MezaColors.accentEmber),
           ],
         ),
       ),

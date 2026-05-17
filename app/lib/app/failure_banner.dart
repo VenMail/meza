@@ -58,8 +58,8 @@ class FailureBanner extends StatelessWidget {
             ),
             IconButton(
               onPressed: onDismiss,
-              icon: const Icon(Icons.close,
-                  size: 18, color: MezaColors.inkMuted),
+              icon:
+                  const Icon(Icons.close, size: 18, color: MezaColors.inkMuted),
               tooltip: 'dismiss',
               splashRadius: 20,
             ),

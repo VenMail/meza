@@ -13,8 +13,8 @@ void main() {
     // it into view first so the widget is in the tree.
     await tester.ensureVisible(find.text('save recovery'));
     await tester.pump();
-    final firstButton = tester
-        .widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'save recovery'));
+    final firstButton = tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'save recovery'));
     expect(firstButton.onPressed, isNull);
 
     // Add two trustees, then re-scroll (content grew).
@@ -25,8 +25,8 @@ void main() {
     await tester.ensureVisible(find.text('save recovery'));
     await tester.pump();
 
-    final afterTwo = tester
-        .widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'save recovery'));
+    final afterTwo = tester.widget<ElevatedButton>(
+        find.widgetWithText(ElevatedButton, 'save recovery'));
     expect(afterTwo.onPressed, isNotNull);
   });
 

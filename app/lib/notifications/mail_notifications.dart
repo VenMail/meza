@@ -60,9 +60,8 @@ class MailNotificationService {
 
       // Android notification channel registration — required on 8.0+
       // for any notifications to show at all.
-      final androidImpl = _plugin
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
       await androidImpl?.createNotificationChannel(
         const AndroidNotificationChannel(
           _kChannelId,
@@ -90,7 +89,9 @@ class MailNotificationService {
         IOSFlutterLocalNotificationsPlugin>();
     final granted = await android?.requestNotificationsPermission();
     final iosGranted = await ios?.requestPermissions(
-      alert: true, badge: true, sound: true,
+      alert: true,
+      badge: true,
+      sound: true,
     );
     return (granted ?? true) || (iosGranted ?? true);
   }

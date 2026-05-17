@@ -8,6 +8,7 @@ Thumbs.db
 *.swp
 *.swo
 .claude/worktrees/
+.claude/settings.local.json
 
 # Env / secrets
 .env
@@ -47,6 +48,7 @@ node_modules/
 # Logs
 *.log
 logs/
+.playwright-mcp/
 
 # Generated
 **/generated/

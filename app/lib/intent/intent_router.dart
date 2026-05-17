@@ -101,7 +101,8 @@ class IntentRouter {
       onInvokeSkill!(intent);
       if (intent.spoken != null) speak?.call(intent.spoken!);
     } else {
-      _speakFallback('I tried to run ${intent.skillId}, but nothing is wired up yet.');
+      _speakFallback(
+          'I tried to run ${intent.skillId}, but nothing is wired up yet.');
     }
   }
 

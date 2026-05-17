@@ -22,10 +22,10 @@ use mezaam_relationships::{EmergentScheduler, InteractionSource};
 use mezaam_router::Router;
 
 use crate::{
-    attachments, autonomous, briefings, calendar, digest, growth, health, imap, m5, mail_ingest,
-    mail_sync, mailmap, memory, notification, oauth_google, oauth_venmail, opportunities, outreach,
-    planner, recovery, relationships, search, skills, soul, stt_relay, tovbase, triage, tts_relay,
-    turn, understanding,
+    attachments, autonomous, briefings, calendar, client_log, digest, growth, health, imap, m5,
+    mail_ingest, mail_sync, mailmap, memory, notification, oauth_google, oauth_venmail,
+    opportunities, outreach, planner, recovery, relationships, search, skills, soul, stt_relay,
+    tovbase, triage, tts_relay, turn, understanding,
 };
 
 /// Shared handler state. All handles are `Arc`-cheap to clone; the app
@@ -108,6 +108,7 @@ pub fn build_app(state: AppState) -> AxumRouter {
         .route("/healthz", get(health::healthz))
         // Single turn — goes through the companion so retrieval is attached.
         .route("/v1/turn", post(turn::handle_turn))
+        .route("/v1/client/log", post(client_log::handle_client_log))
         // Notification relay — sends download link via Venmail SMTP.
         .route(
             "/v1/notify/download",
@@ -250,6 +251,10 @@ pub fn build_app(state: AppState) -> AxumRouter {
         .route(
             "/v1/oauth/google/callback",
             get(oauth_google::handle_callback),
+        )
+        .route(
+            "/v1/oauth/google/poll",
+            post(oauth_google::handle_callback_poll),
         )
         .route(
             "/v1/oauth/google/exchange",

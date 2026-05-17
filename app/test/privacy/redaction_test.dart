@@ -26,8 +26,8 @@ void main() {
     });
 
     test('recognizes urls, ssns, and ipv4 addresses', () {
-      final r = redact(
-          'visit https://example.com, ssn 123-45-6789, ip 192.168.0.1');
+      final r =
+          redact('visit https://example.com, ssn 123-45-6789, ip 192.168.0.1');
       final cats = r.spans.map((s) => s.category).toSet();
       expect(cats, containsAll(['url', 'ssn', 'ip']));
     });

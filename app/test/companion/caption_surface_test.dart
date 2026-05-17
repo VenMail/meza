@@ -8,7 +8,8 @@ void main() {
         home: MezaTheme(child: Scaffold(body: child)),
       );
 
-  testWidgets('empty lines render nothing (silence is a state)', (tester) async {
+  testWidgets('empty lines render nothing (silence is a state)',
+      (tester) async {
     await tester.pumpWidget(host(const CaptionSurface(lines: [])));
     expect(find.byType(Text), findsNothing);
   });
@@ -41,12 +42,10 @@ void main() {
     )));
     final mezaStyle = tester.widget<Text>(find.text('meza line')).style!;
     final userStyle = tester.widget<Text>(find.text('user line')).style!;
-    final mezaWeight = mezaStyle.fontVariations
-        ?.firstWhere((v) => v.axis == 'wght')
-        .value;
-    final userWeight = userStyle.fontVariations
-        ?.firstWhere((v) => v.axis == 'wght')
-        .value;
+    final mezaWeight =
+        mezaStyle.fontVariations?.firstWhere((v) => v.axis == 'wght').value;
+    final userWeight =
+        userStyle.fontVariations?.firstWhere((v) => v.axis == 'wght').value;
     expect(mezaWeight, isNotNull);
     expect(userWeight, isNotNull);
     expect(mezaWeight! < userWeight!, isTrue,

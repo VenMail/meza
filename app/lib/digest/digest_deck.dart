@@ -142,9 +142,7 @@ class _DigestDeckState extends State<DigestDeck> {
     HapticFeedback.selectionClick();
     final total = widget.digest.cards.length;
     setState(() {
-      _index = forward
-          ? (_index + 1) % total
-          : (_index - 1 + total) % total;
+      _index = forward ? (_index + 1) % total : (_index - 1 + total) % total;
       _drag = Offset.zero;
     });
   }
@@ -343,7 +341,8 @@ class _ActionHints extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.55),
+          color:
+              Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.55),
           letterSpacing: 0.3,
         );
     return Row(

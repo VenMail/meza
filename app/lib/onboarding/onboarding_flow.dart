@@ -169,11 +169,21 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
       _thoughtRevealed = '';
     });
 
-    // Reveal the text char by char. The pace matches a calm narrator
-    // around 200 wpm (≈ 28 ms per char), slow enough to feel spoken
-    // but fast enough that the user isn't waiting.
+    // Speak via the gateway relay (Cartesia primary → Kokoro fallback,
+    // same code path on web and native). Visemes come back with real
+    // phoneme timings and drive the mouth through _speechDriver.
+    final speechGeneration = ++_speechGeneration;
+    final voice = _palette.identifier;
+    Timer(const Duration(milliseconds: 800), () {
+      if (!mounted || speechGeneration != _speechGeneration) return;
+      if (_thoughtRevealed.isEmpty) _startTyping(thought);
+    });
+    unawaited(_speakThought(thought, speechGeneration, voice));
+  }
+
+  void _startTyping(String thought) {
     _typingTimer?.cancel();
-    var i = 0;
+    var i = _thoughtRevealed.length;
     _typingTimer = Timer.periodic(const Duration(milliseconds: 28), (t) {
       if (!mounted) {
         t.cancel();
@@ -186,13 +196,6 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
       i++;
       setState(() => _thoughtRevealed = thought.substring(0, i));
     });
-
-    // Speak via the gateway relay (Cartesia primary → Kokoro fallback,
-    // same code path on web and native). Visemes come back with real
-    // phoneme timings and drive the mouth through _speechDriver.
-    final speechGeneration = ++_speechGeneration;
-    final voice = _palette.identifier;
-    unawaited(_speakThought(thought, speechGeneration, voice));
   }
 
   Future<void> _speakThought(
@@ -205,9 +208,18 @@ class _OnboardingFlowState extends ConsumerState<OnboardingFlow>
           .read(mezaTtsProvider.future)
           .timeout(const Duration(seconds: 4));
       if (!mounted || speechGeneration != _speechGeneration) return;
-      await tts.speak(thought, driver: _speechDriver, voice: voice);
+      await tts.speak(
+        thought,
+        driver: _speechDriver,
+        voice: voice,
+        onPlaybackStart: () {
+          if (!mounted || speechGeneration != _speechGeneration) return;
+          if (_thoughtRevealed.isEmpty) _startTyping(thought);
+        },
+      );
     } catch (_) {
       if (!mounted || speechGeneration != _speechGeneration) return;
+      if (_thoughtRevealed.isEmpty) _startTyping(thought);
       await _speechDriver.speakText(thought);
     }
   }

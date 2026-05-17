@@ -24,6 +24,7 @@ import '../design/tokens.dart';
 import '../digest/digest_model.dart';
 import '../intent/intent_model.dart';
 import '../intent/intent_router.dart';
+import '../mail/mail_intelligence.dart';
 import '../mail/mail_store.dart';
 import '../mail/mail_understanding.dart';
 import '../memory/memory_timeline.dart';
@@ -37,7 +38,6 @@ import '../tts/meza_tts.dart';
 import '../tts/tts_warning_chip.dart';
 import 'failure_banner.dart';
 import 'settings_screen.dart';
-import 'web_install_banner.dart';
 
 /// The one top-level shell for the app.
 ///
@@ -332,11 +332,15 @@ class _AppShellState extends ConsumerState<AppShell> {
     return Scaffold(
       backgroundColor: MezaColors.surfaceVoid,
       body: SafeArea(
-        bottom: false, // WebInstallBanner handles its own SafeArea bottom
+        bottom: false,
         child: Column(
           children: [
             // Sync status banner — shows offline state or stale sync.
             const _SyncStatusBanner(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: _buildTopStack(),
+            ),
             // Main interactive surface — companion view + overlaid chrome.
             Expanded(
               child: Stack(
@@ -354,82 +358,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                       onOpenActionQueue: _openActionQueue,
                       onSearch: _openLocalSearch,
                       onAsk: widget.onTurnSubmitted,
-                    ),
-                  ),
-
-                  // Top bar: actions + memory timeline entry point.
-                  Positioned(
-                    top: 72,
-                    right: 20,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const TtsWarningChip(),
-                        const SizedBox(width: 8),
-                        _CircleAction(
-                          icon: Icons.history,
-                          tooltip: 'memories',
-                          onTap: _openMemoryTimeline,
-                        ),
-                        const SizedBox(width: 8),
-                        _CircleAction(
-                          icon: Icons.outbox_outlined,
-                          tooltip: 'outreach',
-                          onTap: _openOutreachHistory,
-                        ),
-                        const SizedBox(width: 8),
-                        _CircleAction(
-                          icon: Icons.receipt_long_outlined,
-                          tooltip: 'autonomy ledger',
-                          onTap: _openAutonomyLedger,
-                        ),
-                        const SizedBox(width: 8),
-                        _CircleAction(
-                          icon: Icons.settings_outlined,
-                          tooltip: 'settings',
-                          onTap: _openSettings,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Check-in opener + nudge banner + resurface live stacked
-                  // at top-center. Only one is visible at a time per the
-                  // emergent-scheduler contract.
-                  Positioned(
-                    top: 56,
-                    left: 20,
-                    right: 20,
-                    child: _TopStack(
-                      checkin: widget.checkinPlan == null
-                          ? null
-                          : DailyCheckin(
-                              plan: widget.checkinPlan!,
-                              handle: widget.userHandle,
-                              timeOfDayPhrase: widget.checkinTimeOfDayPhrase,
-                              nudgePhrase: _renderNudge(
-                                widget.nudge,
-                                widget.nudgeHandle,
-                              ),
-                              onMicOpen: widget.onCheckinMicOpen ?? () {},
-                            ),
-                      nudge: widget.nudge == null
-                          ? null
-                          : NudgeBanner(
-                              nudge: widget.nudge!,
-                              handle: widget.nudgeHandle,
-                              onDraft: () => widget.onNudgeAccept
-                                  ?.call(widget.nudge!, widget.nudgeHandle),
-                              onDismiss: widget.onNudgeDismiss ?? () {},
-                            ),
-                      resurface: widget.resurface == null
-                          ? null
-                          : ResurfaceCard(
-                              memoryPlaintext: widget.resurface!.bodyPlaintext,
-                              handle: widget.resurfaceHandle,
-                              onLinger: widget.onResurfaceLinger ?? () {},
-                              onDismiss: widget.onResurfaceDismiss ?? () {},
-                            ),
+                      onOpenMemoryTimeline: _openMemoryTimeline,
+                      onOpenOutreachHistory: _openOutreachHistory,
+                      onOpenAutonomyLedger: _openAutonomyLedger,
+                      onOpenSettings: _openSettings,
                     ),
                   ),
 
@@ -447,13 +379,43 @@ class _AppShellState extends ConsumerState<AppShell> {
                 ],
               ),
             ),
-
-            // Persistent "install the app" reminder — web only, no-op on native.
-            const WebInstallBanner(),
           ],
         ),
       ),
     );
+  }
+
+  Widget _buildTopStack() {
+    final checkin = widget.checkinPlan == null
+        ? null
+        : DailyCheckin(
+            plan: widget.checkinPlan!,
+            handle: widget.userHandle,
+            timeOfDayPhrase: widget.checkinTimeOfDayPhrase,
+            nudgePhrase: _renderNudge(widget.nudge, widget.nudgeHandle),
+            onMicOpen: widget.onCheckinMicOpen ?? () {},
+          );
+    final nudge = widget.nudge == null
+        ? null
+        : NudgeBanner(
+            nudge: widget.nudge!,
+            handle: widget.nudgeHandle,
+            onDraft: () =>
+                widget.onNudgeAccept?.call(widget.nudge!, widget.nudgeHandle),
+            onDismiss: widget.onNudgeDismiss ?? () {},
+          );
+    final resurface = widget.resurface == null
+        ? null
+        : ResurfaceCard(
+            memoryPlaintext: widget.resurface!.bodyPlaintext,
+            handle: widget.resurfaceHandle,
+            onLinger: widget.onResurfaceLinger ?? () {},
+            onDismiss: widget.onResurfaceDismiss ?? () {},
+          );
+    if (checkin == null && nudge == null && resurface == null) {
+      return const SizedBox.shrink();
+    }
+    return _TopStack(checkin: checkin, nudge: nudge, resurface: resurface);
   }
 
   String _renderNudge(NudgeCandidate? n, String h) {
@@ -666,6 +628,9 @@ class _AppShellState extends ConsumerState<AppShell> {
         onForgetAll: widget.onForgetAll,
         onDisconnectMail: widget.onDisconnectMail,
         onRecoverySetupSubmit: widget.onRecoverySetupSubmit,
+        ttsVolume: ref.read(mezaTtsVolumeProvider),
+        onTtsVolumeChanged: (value) =>
+            ref.read(mezaTtsVolumeProvider.notifier).setVolume(value),
       ),
     ));
   }
@@ -685,6 +650,10 @@ class _CommandCenterHome extends ConsumerWidget {
     required this.onOpenActionQueue,
     required this.onSearch,
     required this.onAsk,
+    required this.onOpenMemoryTimeline,
+    required this.onOpenOutreachHistory,
+    required this.onOpenAutonomyLedger,
+    required this.onOpenSettings,
   });
 
   final String userHandle;
@@ -697,6 +666,10 @@ class _CommandCenterHome extends ConsumerWidget {
   final VoidCallback onOpenActionQueue;
   final ValueChanged<String> onSearch;
   final ValueChanged<String>? onAsk;
+  final VoidCallback onOpenMemoryTimeline;
+  final VoidCallback onOpenOutreachHistory;
+  final VoidCallback onOpenAutonomyLedger;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -719,6 +692,10 @@ class _CommandCenterHome extends ConsumerWidget {
             onOpenActionQueue: onOpenActionQueue,
             onSearch: onSearch,
             onAsk: onAsk,
+            onOpenMemoryTimeline: onOpenMemoryTimeline,
+            onOpenOutreachHistory: onOpenOutreachHistory,
+            onOpenAutonomyLedger: onOpenAutonomyLedger,
+            onOpenSettings: onOpenSettings,
           );
         },
       ),
@@ -735,6 +712,10 @@ class _CommandCenterHome extends ConsumerWidget {
         onOpenActionQueue: onOpenActionQueue,
         onSearch: onSearch,
         onAsk: onAsk,
+        onOpenMemoryTimeline: onOpenMemoryTimeline,
+        onOpenOutreachHistory: onOpenOutreachHistory,
+        onOpenAutonomyLedger: onOpenAutonomyLedger,
+        onOpenSettings: onOpenSettings,
       ),
       error: (_, __) => _CommandCenterBody(
         snapshot: _CommandCenterSnapshot.empty(),
@@ -749,12 +730,16 @@ class _CommandCenterHome extends ConsumerWidget {
         onOpenActionQueue: onOpenActionQueue,
         onSearch: onSearch,
         onAsk: onAsk,
+        onOpenMemoryTimeline: onOpenMemoryTimeline,
+        onOpenOutreachHistory: onOpenOutreachHistory,
+        onOpenAutonomyLedger: onOpenAutonomyLedger,
+        onOpenSettings: onOpenSettings,
       ),
     );
   }
 }
 
-class _CommandCenterBody extends StatefulWidget {
+class _CommandCenterBody extends ConsumerStatefulWidget {
   const _CommandCenterBody({
     required this.snapshot,
     required this.userHandle,
@@ -768,6 +753,10 @@ class _CommandCenterBody extends StatefulWidget {
     required this.onOpenActionQueue,
     required this.onSearch,
     required this.onAsk,
+    required this.onOpenMemoryTimeline,
+    required this.onOpenOutreachHistory,
+    required this.onOpenAutonomyLedger,
+    required this.onOpenSettings,
   });
 
   final _CommandCenterSnapshot snapshot;
@@ -782,13 +771,18 @@ class _CommandCenterBody extends StatefulWidget {
   final VoidCallback onOpenActionQueue;
   final ValueChanged<String> onSearch;
   final ValueChanged<String>? onAsk;
+  final VoidCallback onOpenMemoryTimeline;
+  final VoidCallback onOpenOutreachHistory;
+  final VoidCallback onOpenAutonomyLedger;
+  final VoidCallback onOpenSettings;
 
   @override
-  State<_CommandCenterBody> createState() => _CommandCenterBodyState();
+  ConsumerState<_CommandCenterBody> createState() => _CommandCenterBodyState();
 }
 
-class _CommandCenterBodyState extends State<_CommandCenterBody> {
+class _CommandCenterBodyState extends ConsumerState<_CommandCenterBody> {
   final _askCtrl = TextEditingController();
+  bool _clearingBulk = false;
 
   @override
   void dispose() {
@@ -846,6 +840,39 @@ class _CommandCenterBodyState extends State<_CommandCenterBody> {
                 color: MezaColors.accentEmerald,
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const TtsWarningChip(),
+                _CircleAction(
+                  icon: Icons.history,
+                  tooltip: 'memories',
+                  onTap: widget.onOpenMemoryTimeline,
+                ),
+                _CircleAction(
+                  icon: Icons.outbox_outlined,
+                  tooltip: 'outreach',
+                  onTap: widget.onOpenOutreachHistory,
+                ),
+                _CircleAction(
+                  icon: Icons.receipt_long_outlined,
+                  tooltip: 'autonomy ledger',
+                  onTap: widget.onOpenAutonomyLedger,
+                ),
+                _CircleAction(
+                  icon: Icons.settings_outlined,
+                  tooltip: 'settings',
+                  onTap: widget.onOpenSettings,
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 22),
           Wrap(
@@ -911,7 +938,8 @@ class _CommandCenterBodyState extends State<_CommandCenterBody> {
                 _MetricTile(
                   label: 'action queue',
                   value: (widget.pendingDraftCount +
-                          widget.snapshot.pendingOutboundCount)
+                          widget.snapshot.pendingOutboundCount +
+                          widget.snapshot.openTaskCount)
                       .toString(),
                   icon: Icons.fact_check_outlined,
                   onTap: widget.onOpenActionQueue,
@@ -950,7 +978,7 @@ class _CommandCenterBodyState extends State<_CommandCenterBody> {
               ...widget.snapshot.projects.take(3).map(
                     (p) => _ProjectSignalTile(
                       project: p,
-                      onTap: () => widget.onSearch(p.label),
+                      onTap: () => _openProjectMail(p),
                     ),
                   ),
               const SizedBox(height: 20),
@@ -1022,8 +1050,19 @@ class _CommandCenterBodyState extends State<_CommandCenterBody> {
               const SizedBox(height: 20),
               _SectionHeader(
                 title: 'Can be cleared',
-                action: 'search bulk',
-                onAction: () => widget.onSearch('unsubscribe'),
+                action: _clearingBulk ? 'working...' : 'mark all read',
+                onAction: _clearingBulk
+                    ? null
+                    : () => _markSafeClearsRead(widget.snapshot.safeClears),
+              ),
+              const SizedBox(height: 8),
+              _BulkClearToolbar(
+                busy: _clearingBulk,
+                count: widget.snapshot.canClear,
+                onMarkRead: () =>
+                    _markSafeClearsRead(widget.snapshot.safeClears),
+                onArchive: () => _archiveSafeClears(widget.snapshot.safeClears),
+                onReview: () => widget.onSearch('unsubscribe'),
               ),
               const SizedBox(height: 8),
               ...widget.snapshot.safeClears.take(3).map(
@@ -1077,6 +1116,231 @@ class _CommandCenterBodyState extends State<_CommandCenterBody> {
       builder: (_) => FractionallySizedBox(
         heightFactor: 0.72,
         child: _RelationshipProfileSheet(signal: signal),
+      ),
+    );
+  }
+
+  void _openProjectMail(_ProjectSignal project) {
+    final citations = project.citations;
+    if (citations.isEmpty) {
+      widget.onSearch(project.label);
+      return;
+    }
+    if (citations.length == 1) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => EmailDetailView(envelope: citations.first),
+        ),
+      );
+      return;
+    }
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: MezaColors.surfaceVoid,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => FractionallySizedBox(
+        heightFactor: 0.72,
+        child: _ProjectMailSheet(
+          project: project,
+          onOpen: (envelope) {
+            Navigator.of(sheetContext).pop();
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => EmailDetailView(envelope: envelope),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _markSafeClearsRead(List<_InsightSignal> signals) async {
+    await _applySafeClearBatch(
+      signals,
+      label: 'Marked clearable mail as read',
+      apply: (store, env, now) async {
+        if (!env.unread) return false;
+        await store.markRead(messageId: env.id, read: true, nowMs: now);
+        return true;
+      },
+    );
+  }
+
+  Future<void> _archiveSafeClears(List<_InsightSignal> signals) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: MezaColors.surfaceRaised,
+        title: const Text('Archive clearable mail?'),
+        content: Text(
+          'This moves the clearable bulk/list threads out of your inbox. It is queued safely and can still be found in mail search.',
+          style: MezaTypography.bodyMedium.copyWith(
+            color: MezaColors.inkMuted,
+            height: 1.35,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Archive'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await _applySafeClearBatch(
+      signals,
+      label: 'Archived clearable mail',
+      apply: (store, env, now) async {
+        await store.archive(messageId: env.id, nowMs: now);
+        return true;
+      },
+    );
+  }
+
+  Future<void> _applySafeClearBatch(
+    List<_InsightSignal> signals, {
+    required String label,
+    required Future<bool> Function(MailStore, MessageEnvelope, int) apply,
+  }) async {
+    if (_clearingBulk || signals.isEmpty) return;
+    final store = ref.read(mailStoreProvider).asData?.value;
+    if (store == null) return;
+    setState(() => _clearingBulk = true);
+    var changed = 0;
+    try {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final clearable = await store.classifiedMessages(
+        actionState: 'can_clear',
+        limit: 10000,
+      );
+      final targets = clearable.isEmpty
+          ? signals.map((s) => s.envelope).toList(growable: false)
+          : clearable.map((c) => c.envelope).toList(growable: false);
+      final seen = <String>{};
+      for (final env in targets) {
+        if (!seen.add(env.id)) continue;
+        if (await apply(store, env, now)) changed++;
+      }
+      final engine = await ref.read(mailSyncEngineProvider.future);
+      for (final accountId in targets
+          .map((env) => env.accountId)
+          .where((id) => id.trim().isNotEmpty)
+          .toSet()) {
+        unawaited(engine.sync(accountId));
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$label ($changed)')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not clear mail: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _clearingBulk = false);
+    }
+  }
+}
+
+class _BulkClearToolbar extends StatelessWidget {
+  const _BulkClearToolbar({
+    required this.busy,
+    required this.count,
+    required this.onMarkRead,
+    required this.onArchive,
+    required this.onReview,
+  });
+
+  final bool busy;
+  final int count;
+  final VoidCallback onMarkRead;
+  final VoidCallback onArchive;
+  final VoidCallback onReview;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(
+          '$count clearable',
+          style: MezaTypography.labelSmall.copyWith(
+            color: MezaColors.inkMuted,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        _MiniActionChip(
+          icon: Icons.mark_email_read_outlined,
+          label: 'Mark read',
+          onTap: busy ? null : onMarkRead,
+        ),
+        _MiniActionChip(
+          icon: Icons.archive_outlined,
+          label: 'Archive',
+          onTap: busy ? null : onArchive,
+        ),
+        _MiniActionChip(
+          icon: Icons.search_rounded,
+          label: 'Review',
+          onTap: busy ? null : onReview,
+        ),
+      ],
+    );
+  }
+}
+
+class _MiniActionChip extends StatelessWidget {
+  const _MiniActionChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        decoration: BoxDecoration(
+          color: MezaColors.surfaceRaised,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: MezaColors.inkSubtle.withValues(alpha: 0.16),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: MezaColors.accentEmerald),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: MezaTypography.labelSmall.copyWith(
+                color: MezaColors.inkPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1179,80 +1443,88 @@ class _CommandCenterSnapshot {
       }
     }
     messages.sort((a, b) => b.sentAtMs.compareTo(a.sentAtMs));
-    final inboundMessages =
-        messages.where((m) => !m.isOutbound).toList(growable: false);
-    final waiting = inboundMessages
-        .where((m) => m.unread && !m.isBulk && m.folder == 'inbox')
-        .toList(growable: false);
-    final openLoops = waiting
+    await store.ensureIntelligenceForMessages(messages);
+    final needsClassified = await store.classifiedMessages(
+      needsUserOnly: true,
+      limit: 12,
+    );
+    final clearClassified = await store.classifiedMessages(
+      actionState: 'can_clear',
+      limit: 120,
+    );
+    final canonicalClassified = await store.classifiedMessages(limit: 120);
+    final waiting =
+        needsClassified.map((m) => m.envelope).toList(growable: false);
+    final openLoops = needsClassified
         .take(8)
-        .map(_openLoopSignal)
-        .whereType<_InsightSignal>()
+        .map(_classifiedOpenLoopSignal)
         .toList(growable: false);
-    final safeClears = inboundMessages
-        .where((m) => m.isBulk || m.listId != null || m.unsubscribeUrl != null)
+    final safeClears =
+        clearClassified.map(_classifiedSafeClearSignal).toList(growable: false);
+    final commitments = canonicalClassified
+        .where((m) =>
+            m.threadState?.openLoopOwner == 'user' ||
+            m.threadState?.openLoopOwner == 'other_party')
         .take(8)
-        .map(_safeClearSignal)
-        .whereType<_InsightSignal>()
+        .map(_classifiedCommitmentSignal)
         .toList(growable: false);
-    final commitments = inferMailInsights(
-      messages,
-      kinds: const {
-        MailInsightKind.ask,
-        MailInsightKind.promise,
-        MailInsightKind.deadline,
-        MailInsightKind.decision,
-      },
-      limit: 8,
-    ).map(_mailInsightSignal).toList(growable: false);
-    final opportunities = inferMailInsights(
-      inboundMessages,
-      kinds: const {MailInsightKind.opportunity},
-      limit: 6,
-    ).take(6).map(_mailInsightSignal).toList(growable: false);
-    final projects = _inferProjects(messages);
-    final canClear = safeClears.length;
+    final opportunities = canonicalClassified
+        .where((m) =>
+            m.classification.category == 'career' &&
+            m.classification.actionState != 'can_clear' &&
+            m.senderIdentity?.identityKind != 'newsletter' &&
+            m.senderIdentity?.identityKind != 'service')
+        .take(6)
+        .map(_classifiedOpportunitySignal)
+        .toList(growable: false);
+    final projectClusters = await store.listActiveProjectClusters(limit: 6);
+    final projects = <_ProjectSignal>[];
+    for (final cluster in projectClusters) {
+      final ids = cluster.citations
+          .map((c) => c['message_id']?.toString() ?? '')
+          .where((id) => id.isNotEmpty)
+          .toSet()
+          .toList(growable: false);
+      final citations = await store.findByIds(ids);
+      projects.add(_ProjectSignal(
+        label: cluster.label,
+        count: cluster.messageCount,
+        lastSeenMs: cluster.lastSeenMs,
+        participants: cluster.participants,
+        citations: citations,
+      ));
+    }
+    final canClear =
+        await store.countClassifiedMessages(actionState: 'can_clear');
+    final needsMe = await store.countClassifiedMessages(needsUserOnly: true);
     final tasksBySender = <String, int>{};
     for (final task in openTasks) {
       final key = task.sourceFrom.trim().toLowerCase();
       if (key.isEmpty) continue;
       tasksBySender[key] = (tasksBySender[key] ?? 0) + 1;
     }
-    final bySender = <String, _RelationshipSignal>{};
-    for (final m in inboundMessages) {
-      final label = _senderLabel(m);
-      final previous = bySender[label];
-      final recent = <MessageEnvelope>[m, ...?previous?.recent]
-          .take(8)
-          .toList(growable: false);
-      final projectLabels = {
-        ...?previous?.projectLabels,
-        ..._projectLabelsForMessage(m),
-      }.take(4).toList(growable: false);
-      bySender[label] = _RelationshipSignal(
-        label: label,
-        email: m.fromAddress,
-        personId: m.personId,
-        count: (previous?.count ?? 0) + 1,
-        lastSeenMs: previous == null
-            ? m.sentAtMs
-            : (m.sentAtMs > previous.lastSeenMs
-                ? m.sentAtMs
-                : previous.lastSeenMs),
-        openCount: (previous?.openCount ?? 0) + (m.unread ? 1 : 0),
-        taskCount: previous?.taskCount ??
-            tasksBySender[m.fromAddress.toLowerCase()] ??
-            0,
+    final relationshipProfiles =
+        await store.listRelationshipProfiles(limit: 12);
+    final relationships = <_RelationshipSignal>[];
+    for (final profile in relationshipProfiles) {
+      final recent = await store.messagesForAddress(profile.email, limit: 8);
+      relationships.add(_RelationshipSignal(
+        label: profile.label,
+        email: profile.email,
+        personId:
+            profile.entityId.startsWith('person:') ? null : profile.entityId,
+        count: profile.messageCount,
+        lastSeenMs: profile.lastSeenMs,
+        openCount: profile.openCount,
+        taskCount: tasksBySender[profile.email.toLowerCase()] ?? 0,
         recent: recent,
-        projectLabels: projectLabels,
-      );
+        projectLabels: projects
+            .where((p) => p.participants.contains(profile.label))
+            .map((p) => p.label)
+            .take(4)
+            .toList(growable: false),
+      ));
     }
-    final relationships = bySender.values.toList()
-      ..sort((a, b) {
-        final open = b.openCount.compareTo(a.openCount);
-        if (open != 0) return open;
-        return b.lastSeenMs.compareTo(a.lastSeenMs);
-      });
     return _CommandCenterSnapshot(
       accounts: accounts,
       waiting: waiting,
@@ -1262,7 +1534,7 @@ class _CommandCenterSnapshot {
       opportunities: opportunities,
       projects: projects,
       relationships: relationships,
-      needsMe: waiting.length,
+      needsMe: needsMe,
       canClear: canClear,
       pendingOutboundCount: pendingOutbound.length + failedOutbound.length,
       openTaskCount: openTasks.length,
@@ -1279,129 +1551,71 @@ class _CommandCenterSnapshot {
     return m.fromAddress.isEmpty ? 'Unknown sender' : m.fromAddress;
   }
 
-  static _InsightSignal? _openLoopSignal(MessageEnvelope m) {
-    final sender = _senderLabel(m);
-    final subject = _subjectOrPreview(m);
+  static _InsightSignal _classifiedOpenLoopSignal(
+    ClassifiedMessage<MessageEnvelope> item,
+  ) {
+    final m = item.envelope;
+    final request = item.threadState?.requestType ?? 'reply';
+    final evidence = item.threadState?.evidence.join('; ') ??
+        item.classification.evidence.join('; ');
     return _InsightSignal(
-      title: '$sender may need you',
-      body: subject,
+      title: '${_senderLabel(m)} needs your $request',
+      body: _subjectOrPreview(m),
       why:
-          'Unread direct inbox message. Meza should cite this thread before drafting.',
+          '${evidence.isEmpty ? 'Cited thread-state evidence' : evidence}. Confidence ${(item.classification.confidence * 100).round()}%.',
       citation: _citation(m),
       envelope: m,
       icon: Icons.mark_email_unread_outlined,
     );
   }
 
-  static _InsightSignal? _safeClearSignal(MessageEnvelope m) {
-    final reason = m.unsubscribeUrl != null
-        ? 'List mail with unsubscribe metadata.'
-        : m.listId != null
-            ? 'List mail identified by List-ID.'
-            : 'Bulk-classified mail from the provider pipeline.';
+  static _InsightSignal _classifiedSafeClearSignal(
+    ClassifiedMessage<MessageEnvelope> item,
+  ) {
+    final m = item.envelope;
+    final reason = item.classification.evidence.join('; ');
     return _InsightSignal(
       title: 'Clear ${_senderLabel(m)}',
       body: _subjectOrPreview(m),
-      why: '$reason This is a candidate for review, not silent deletion.',
+      why: reason.isEmpty
+          ? 'Canonical classifier marked this as safe to review and clear.'
+          : reason,
       citation: _citation(m),
       envelope: m,
       icon: Icons.auto_delete_outlined,
     );
   }
 
-  static _InsightSignal _mailInsightSignal(MailInsight insight) {
+  static _InsightSignal _classifiedCommitmentSignal(
+    ClassifiedMessage<MessageEnvelope> item,
+  ) {
+    final m = item.envelope;
+    final owner = item.threadState?.openLoopOwner == 'other_party'
+        ? 'Waiting on them'
+        : 'Needs you';
     return _InsightSignal(
-      title: insight.title,
-      body: insight.detail,
-      why: '${insight.why} Confidence ${(insight.confidence * 100).round()}%.',
-      citation: insight.citation,
-      envelope: insight.envelope,
-      icon: _iconForMailInsightKind(insight.kind),
+      title: owner,
+      body: _subjectOrPreview(m),
+      why: item.classification.evidence.join('; '),
+      citation: _citation(m),
+      envelope: m,
+      icon: Icons.pending_actions_rounded,
     );
   }
 
-  static IconData _iconForMailInsightKind(MailInsightKind kind) {
-    return switch (kind) {
-      MailInsightKind.ask => Icons.assignment_returned_outlined,
-      MailInsightKind.promise => Icons.pending_actions_rounded,
-      MailInsightKind.deadline => Icons.event_busy_outlined,
-      MailInsightKind.decision => Icons.gavel_outlined,
-      MailInsightKind.opportunity => Icons.trending_up_rounded,
-      MailInsightKind.friction => Icons.report_problem_outlined,
-    };
-  }
-
-  static List<_ProjectSignal> _inferProjects(List<MessageEnvelope> messages) {
-    final byLabel = <String, List<MessageEnvelope>>{};
-    for (final m in messages) {
-      for (final label in _projectLabelsForMessage(m)) {
-        byLabel.putIfAbsent(label, () => <MessageEnvelope>[]).add(m);
-      }
-    }
-    final projects =
-        byLabel.entries.where((entry) => entry.value.length >= 2).map((entry) {
-      final recent = entry.value
-        ..sort((a, b) => b.sentAtMs.compareTo(a.sentAtMs));
-      final people = recent
-          .map(_senderLabel)
-          .where((s) => s.trim().isNotEmpty)
-          .toSet()
-          .take(4)
-          .toList(growable: false);
-      return _ProjectSignal(
-        label: entry.key,
-        count: recent.length,
-        lastSeenMs: recent.first.sentAtMs,
-        participants: people,
-        citations: recent.take(3).toList(growable: false),
-      );
-    }).toList()
-          ..sort((a, b) {
-            final count = b.count.compareTo(a.count);
-            if (count != 0) return count;
-            return b.lastSeenMs.compareTo(a.lastSeenMs);
-          });
-    return projects.take(6).toList(growable: false);
-  }
-
-  static Iterable<String> _projectLabelsForMessage(MessageEnvelope m) {
-    final text = '${m.subject} ${m.bodyPreview}'.toLowerCase();
-    const keywords = {
-      'roadmap': 'Roadmap',
-      'launch': 'Launch',
-      'proposal': 'Proposal',
-      'contract': 'Contract',
-      'invoice': 'Invoice',
-      'payment': 'Payment',
-      'funding': 'Funding',
-      'grant': 'Grant',
-      'interview': 'Hiring',
-      'candidate': 'Hiring',
-      'demo': 'Demo',
-      'review': 'Review',
-      'sprint': 'Sprint',
-      'deploy': 'Deploy',
-      'migration': 'Migration',
-      'partnership': 'Partnership',
-      'press': 'Press',
-    };
-    final labels = <String>{};
-    for (final entry in keywords.entries) {
-      if (text.contains(entry.key)) labels.add(entry.value);
-    }
-    final cleanSubject = m.subject
-        .replaceFirst(RegExp(r'^\s*(re|fwd?):\s*', caseSensitive: false), '')
-        .trim();
-    final words = cleanSubject
-        .split(RegExp(r'[^A-Za-z0-9]+'))
-        .where((w) => w.length > 3)
-        .where((w) => !_commonSubjectWords.contains(w.toLowerCase()))
-        .take(2)
-        .toList(growable: false);
-    if (labels.isEmpty && words.length >= 2) {
-      labels.add(words.map(_titleCase).join(' '));
-    }
-    return labels;
+  static _InsightSignal _classifiedOpportunitySignal(
+    ClassifiedMessage<MessageEnvelope> item,
+  ) {
+    final m = item.envelope;
+    return _InsightSignal(
+      title: 'Career context from ${_senderLabel(m)}',
+      body: _subjectOrPreview(m),
+      why:
+          'Canonical category: ${item.classification.category}. Sender kind: ${item.senderIdentity?.identityKind ?? 'unknown'}.',
+      citation: _citation(m),
+      envelope: m,
+      icon: Icons.trending_up_rounded,
+    );
   }
 
   static String _subjectOrPreview(MessageEnvelope m) {
@@ -1416,29 +1630,7 @@ class _CommandCenterSnapshot {
     final subject = _subjectOrPreview(m);
     return '$sender: $subject';
   }
-
-  static String _titleCase(String raw) {
-    if (raw.isEmpty) return raw;
-    return raw[0].toUpperCase() + raw.substring(1).toLowerCase();
-  }
 }
-
-const Set<String> _commonSubjectWords = {
-  'with',
-  'from',
-  'your',
-  'about',
-  'meeting',
-  'update',
-  'follow',
-  'following',
-  'thanks',
-  'thank',
-  'hello',
-  'quick',
-  'question',
-  'request',
-};
 
 class _InsightSignal {
   const _InsightSignal({
@@ -1734,7 +1926,7 @@ class _SectionHeader extends StatelessWidget {
 
   final String title;
   final String action;
-  final VoidCallback onAction;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -1944,6 +2136,54 @@ class _ProjectSignalTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ProjectMailSheet extends StatelessWidget {
+  const _ProjectMailSheet({
+    required this.project,
+    required this.onOpen,
+  });
+
+  final _ProjectSignal project;
+  final ValueChanged<MessageEnvelope> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final citations = project.citations;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SheetHandle(title: project.label),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: Text(
+            '${citations.length} cited mail${citations.length == 1 ? '' : 's'}',
+            style: MezaTypography.bodySmall.copyWith(
+              color: MezaColors.inkMuted,
+            ),
+          ),
+        ),
+        Expanded(
+          child: ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            itemCount: citations.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 8),
+            itemBuilder: (context, i) {
+              final envelope = citations[i];
+              return _SearchResultTile(
+                result: _SearchResult(
+                  envelope: envelope,
+                  matchedVia: 'project citation',
+                  why: 'cited by ${project.label}',
+                ),
+                onTap: () => onOpen(envelope),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -4110,9 +4350,12 @@ class _DigestDeckSheetState extends State<_DigestDeckSheet> {
               }
               return ListView.separated(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                itemCount: cards.length,
+                itemCount: cards.length + 1,
                 separatorBuilder: (_, __) => const SizedBox(height: 12),
-                itemBuilder: (_, i) => _DigestCardTile(card: cards[i]),
+                itemBuilder: (_, i) {
+                  if (i == 0) return _DigestSummaryCard(cards: cards);
+                  return _DigestCardTile(card: cards[i - 1]);
+                },
               );
             },
           ),
@@ -4217,7 +4460,12 @@ class _BriefingDeckSheetState extends ConsumerState<_BriefingDeckSheet> {
           );
         }
         final set = _rangeOverride ?? snap.data;
-        if (set == null || set.isEmpty) {
+        final hasVisibleContent = set != null &&
+            set.cards.any((c) =>
+                c.headline.trim().isNotEmpty ||
+                c.body.trim().isNotEmpty ||
+                c.dayBuckets.any((b) => b.summary150.trim().isNotEmpty));
+        if (set == null || set.isEmpty || !hasVisibleContent) {
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(32),
@@ -4262,7 +4510,57 @@ class _BriefingDeckSheetState extends ConsumerState<_BriefingDeckSheet> {
   }
 }
 
-class _DigestCardTile extends StatelessWidget {
+class _DigestSummaryCard extends StatelessWidget {
+  const _DigestSummaryCard({required this.cards});
+
+  final List<DigestCard> cards;
+
+  @override
+  Widget build(BuildContext context) {
+    final replies = cards.where((c) => c.kind == CardKind.reply).length;
+    final bulk = cards.where((c) => c.kind == CardKind.newsletter).length;
+    final important = cards
+        .where((c) => c.kind == CardKind.important || c.kind == CardKind.bill)
+        .length;
+    final parts = <String>[
+      if (replies > 0) '$replies need a reply',
+      if (important > 0) '$important important',
+      if (bulk > 0) '$bulk can clear',
+    ];
+    final line = parts.isEmpty
+        ? '${cards.length} inbox item${cards.length == 1 ? '' : 's'} ready.'
+        : parts.join(' · ');
+    return Container(
+      decoration: BoxDecoration(
+        color: MezaColors.surfaceOverlay,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: MezaColors.inkSubtle.withValues(alpha: 0.12)),
+      ),
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.auto_awesome_rounded,
+            color: MezaColors.accentEmerald,
+            size: 18,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Digest summary: $line',
+              style: MezaTypography.bodyMedium.copyWith(
+                color: MezaColors.inkPrimary,
+                height: 1.3,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DigestCardTile extends ConsumerWidget {
   const _DigestCardTile({required this.card});
   final DigestCard card;
 
@@ -4277,54 +4575,86 @@ class _DigestCardTile extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final icon = _kindIcon[card.kind] ?? Icons.mail_rounded;
-    return Container(
-      decoration: BoxDecoration(
-        color: MezaColors.surfaceRaised,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: MezaColors.surfaceOverlay,
-              borderRadius: BorderRadius.circular(10),
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => _openIntent(context, ref),
+      child: Container(
+        decoration: BoxDecoration(
+          color: MezaColors.surfaceRaised,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: MezaColors.surfaceOverlay,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: MezaColors.accentEmerald, size: 18),
             ),
-            child: Icon(icon, color: MezaColors.accentEmerald, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  card.headline,
-                  style: MezaTypography.labelLarge.copyWith(
-                    color: MezaColors.inkPrimary,
-                  ),
-                ),
-                if (card.body.isNotEmpty) ...[
-                  const SizedBox(height: 4),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    card.body,
-                    style: MezaTypography.bodySmall.copyWith(
-                      color: MezaColors.inkMuted,
+                    card.headline,
+                    style: MezaTypography.labelLarge.copyWith(
+                      color: MezaColors.inkPrimary,
                     ),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
                   ),
+                  if (card.body.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      card.body,
+                      style: MezaTypography.bodySmall.copyWith(
+                        color: MezaColors.inkMuted,
+                      ),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
+  }
+
+  Future<void> _openIntent(BuildContext context, WidgetRef ref) async {
+    final intent = card.intent;
+    final threadId = switch (intent) {
+      OpenThreadIntent(:final threadId) => threadId,
+      DraftReplyIntent(:final threadId) => threadId,
+      _ => '',
+    };
+    if (threadId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No linked thread for this card yet.')),
+      );
+      return;
+    }
+    final store = ref.read(mailStoreProvider).asData?.value;
+    if (store == null) return;
+    final matches = await store.latestByThreadIds([threadId]);
+    if (!context.mounted) return;
+    if (matches.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This thread is still syncing locally.')),
+      );
+      return;
+    }
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => EmailDetailView(envelope: matches.first),
+    ));
   }
 }
 

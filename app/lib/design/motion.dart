@@ -57,17 +57,34 @@ class MezaMotion {
       animation: animation,
       builder: (context, _) {
         // 0 = full color, 1 = grayscale
-        final t = Curves.easeInOutQuart.transform(animation.value.clamp(0.0, 1.0));
+        final t =
+            Curves.easeInOutQuart.transform(animation.value.clamp(0.0, 1.0));
         // Linear interpolation between identity matrix (t=0) and luminosity matrix (t=1).
         final r1 = 0.2126 * t;
         final g1 = 0.7152 * t;
         final b1 = 0.0722 * t;
         return ColorFiltered(
           colorFilter: ColorFilter.matrix([
-            1 - t + r1, g1,         b1,         0, 0,
-            r1,         1 - t + g1, b1,         0, 0,
-            r1,         g1,         1 - t + b1, 0, 0,
-            0,          0,          0,          1, 0,
+            1 - t + r1,
+            g1,
+            b1,
+            0,
+            0,
+            r1,
+            1 - t + g1,
+            b1,
+            0,
+            0,
+            r1,
+            g1,
+            1 - t + b1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
           ]),
           child: child,
         );
@@ -147,7 +164,7 @@ class BreathingController extends AnimationController {
 }
 
 enum BreathingRate {
-  idle,      // ~12 bpm
+  idle, // ~12 bpm
   listening, // ~18 bpm
   remembering; // ~8 bpm
 

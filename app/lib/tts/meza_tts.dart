@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/providers.dart';
 import '../companion/meza_speech.dart';
@@ -25,9 +26,10 @@ enum TtsAvailability {
 }
 
 class MezaTts {
-  MezaTts._(this._client);
+  MezaTts._(this._client, this.volume);
 
   final RtTtsClient _client;
+  final double volume;
   final TtsAvailability _availability = TtsAvailability.available;
 
   TtsAvailability get availability => _availability;
@@ -35,9 +37,14 @@ class MezaTts {
   static Future<MezaTts> init({
     required String gatewayBaseUrl,
     required String voice,
+    required double volume,
   }) async {
-    final client = RtTtsClient(gatewayBaseUrl: gatewayBaseUrl, voice: voice);
-    return MezaTts._(client);
+    final client = RtTtsClient(
+      gatewayBaseUrl: gatewayBaseUrl,
+      voice: voice,
+      volume: volume,
+    );
+    return MezaTts._(client, volume);
   }
 
   /// Speak [text] via the relay. If [driver] is provided, real phoneme-
@@ -48,12 +55,14 @@ class MezaTts {
     SpeechDriver? driver,
     bool faceTuckAtEnd = false,
     String? voice,
+    VoidCallback? onPlaybackStart,
   }) async {
     final relay = _client.speak(
       text,
       driver: driver,
       faceTuckAtEnd: faceTuckAtEnd,
       voice: voice,
+      onPlaybackStart: onPlaybackStart,
     );
     final played = kIsWeb
         ? await relay.timeout(
@@ -67,10 +76,11 @@ class MezaTts {
     if (played) return;
 
     Future<void>? mouth;
+    onPlaybackStart?.call();
     if (driver != null) {
       mouth = driver.speakText(text, faceTuckAtEnd: faceTuckAtEnd);
     }
-    final spoke = await speakWithBrowserVoice(text);
+    final spoke = await speakWithBrowserVoice(text, volume: volume);
     if (!spoke) {
       driver?.cancel();
     }
@@ -91,7 +101,44 @@ class MezaTts {
 final mezaTtsProvider = FutureProvider<MezaTts>((ref) {
   final base = ref.watch(gatewayBaseUrlProvider);
   final voice = ref.watch(mezaTtsVoiceProvider);
-  return MezaTts.init(gatewayBaseUrl: base, voice: voice);
+  final volume = ref.watch(mezaTtsVolumeProvider);
+  final ttsFuture = MezaTts.init(
+    gatewayBaseUrl: base,
+    voice: voice,
+    volume: volume,
+  );
+  ref.onDispose(() {
+    unawaited(ttsFuture.then((tts) => tts.dispose()));
+  });
+  return ttsFuture;
 });
 
 final mezaTtsVoiceProvider = Provider<String>((ref) => 'warmer');
+
+final mezaTtsVolumeProvider =
+    StateNotifierProvider<MezaTtsVolumeController, double>(
+  (ref) => MezaTtsVolumeController(),
+);
+
+class MezaTtsVolumeController extends StateNotifier<double> {
+  MezaTtsVolumeController() : super(1.0) {
+    unawaited(_load());
+  }
+
+  static const _key = 'meza.tts.volume';
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getDouble(_key);
+    if (saved != null) {
+      state = saved.clamp(0.0, 1.0).toDouble();
+    }
+  }
+
+  Future<void> setVolume(double value) async {
+    final next = value.clamp(0.0, 1.0).toDouble();
+    state = next;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble(_key, next);
+  }
+}

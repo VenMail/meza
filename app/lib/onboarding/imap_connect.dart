@@ -92,16 +92,18 @@ class _ImapConnectForm extends StatefulWidget {
 
 class _ImapConnectFormState extends State<_ImapConnectForm> {
   final _formKey = GlobalKey<FormState>();
-  late final _email    = TextEditingController(text: widget.initial?.email    ?? '');
-  late final _host     = TextEditingController(text: widget.initial?.host     ?? '');
-  late final _port     = TextEditingController(text: widget.initial?.port     ?? '993');
-  late final _username = TextEditingController(text: widget.initial?.username ?? '');
-  late final _password = TextEditingController(text: widget.initial?.password ?? '');
+  late final _email = TextEditingController(text: widget.initial?.email ?? '');
+  late final _host = TextEditingController(text: widget.initial?.host ?? '');
+  late final _port = TextEditingController(text: widget.initial?.port ?? '993');
+  late final _username =
+      TextEditingController(text: widget.initial?.username ?? '');
+  late final _password =
+      TextEditingController(text: widget.initial?.password ?? '');
   late bool _tls = widget.initial?.tls ?? true;
   bool _obscure = true;
 
   // Test Connection state
-  int  _testFailures = 0;
+  int _testFailures = 0;
   bool _testBusy = false;
   String? _testError;
   bool _testOk = false;
@@ -132,19 +134,19 @@ class _ImapConnectFormState extends State<_ImapConnectForm> {
   static String? _imapHostForDomain(String domain) {
     const map = <String, String>{
       'fastmail.com': 'imap.fastmail.com',
-      'fastmail.fm':  'imap.fastmail.com',
-      'icloud.com':   'imap.mail.me.com',
-      'me.com':       'imap.mail.me.com',
-      'mac.com':      'imap.mail.me.com',
-      'yahoo.com':    'imap.mail.yahoo.com',
-      'aol.com':      'imap.aol.com',
-      'zoho.com':     'imap.zoho.com',
-      'gmx.com':      'imap.gmx.com',
-      'gmx.net':      'imap.gmx.net',
-      'mail.com':     'imap.mail.com',
+      'fastmail.fm': 'imap.fastmail.com',
+      'icloud.com': 'imap.mail.me.com',
+      'me.com': 'imap.mail.me.com',
+      'mac.com': 'imap.mail.me.com',
+      'yahoo.com': 'imap.mail.yahoo.com',
+      'aol.com': 'imap.aol.com',
+      'zoho.com': 'imap.zoho.com',
+      'gmx.com': 'imap.gmx.com',
+      'gmx.net': 'imap.gmx.net',
+      'mail.com': 'imap.mail.com',
       'protonmail.com': 'imap.protonmail.ch',
-      'proton.me':      'imap.protonmail.ch',
-      'hey.com':        'imap.hey.com',
+      'proton.me': 'imap.protonmail.ch',
+      'hey.com': 'imap.hey.com',
     };
     return map[domain];
   }
@@ -257,9 +259,8 @@ class _ImapConnectFormState extends State<_ImapConnectForm> {
                 label: 'IMAP host',
                 controller: _host,
                 hintText: 'imap.fastmail.com',
-                validator: (v) => (v == null || v.trim().isEmpty)
-                    ? 'Host is required'
-                    : null,
+                validator: (v) =>
+                    (v == null || v.trim().isEmpty) ? 'Host is required' : null,
               ),
               const SizedBox(height: 12),
               Row(
@@ -302,9 +303,8 @@ class _ImapConnectFormState extends State<_ImapConnectForm> {
                 label: 'Username',
                 controller: _username,
                 hintText: 'usually your email',
-                validator: (v) => (v == null || v.isEmpty)
-                    ? 'Username is required'
-                    : null,
+                validator: (v) =>
+                    (v == null || v.isEmpty) ? 'Username is required' : null,
               ),
               const SizedBox(height: 12),
               _field(
@@ -318,9 +318,8 @@ class _ImapConnectFormState extends State<_ImapConnectForm> {
                   ),
                   onPressed: () => setState(() => _obscure = !_obscure),
                 ),
-                validator: (v) => (v == null || v.isEmpty)
-                    ? 'Password is required'
-                    : null,
+                validator: (v) =>
+                    (v == null || v.isEmpty) ? 'Password is required' : null,
               ),
               const SizedBox(height: 16),
 

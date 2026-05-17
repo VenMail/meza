@@ -207,8 +207,7 @@ class _PromptBody extends StatelessWidget {
         Text(
           'hold the button to speak.\nor just tap it.',
           textAlign: TextAlign.center,
-          style:
-              MezaTypography.bodyMedium.copyWith(color: MezaColors.inkMuted),
+          style: MezaTypography.bodyMedium.copyWith(color: MezaColors.inkMuted),
         ),
         const SizedBox(height: 32),
         _RecordButton(
@@ -234,7 +233,8 @@ class _RecordingBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Metric-free progress: just a warm ring. No "35s of 60s" counter.
-    final pct = (elapsed.inMilliseconds / maxDuration.inMilliseconds).clamp(0.0, 1.0);
+    final pct =
+        (elapsed.inMilliseconds / maxDuration.inMilliseconds).clamp(0.0, 1.0);
     return Column(
       children: [
         SizedBox(

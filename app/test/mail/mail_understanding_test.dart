@@ -65,6 +65,22 @@ void main() {
     expect(understanding.toneBasis, contains('Citations:'));
     expect(understanding.toneConfidence, inInclusiveRange(0.35, 0.78));
   });
+
+  test('ignores automated security notices as action or relationship work', () {
+    final insights = inferMailInsights([
+      _message(
+        id: 'm1',
+        subject: 'New login to X from ChromeDesktop on Windows',
+        preview:
+            'If this was you, you can ignore this message. If this was not you, please reset your password today.',
+        fromAddress: 'security@x.com',
+        unread: true,
+        sentAtMs: 4000,
+      ),
+    ]);
+
+    expect(insights, isEmpty);
+  });
 }
 
 MessageEnvelope _message({
@@ -73,6 +89,7 @@ MessageEnvelope _message({
   required String preview,
   bool unread = false,
   bool isOutbound = false,
+  String? fromAddress,
   int sentAtMs = 0,
 }) {
   return MessageEnvelope(
@@ -82,8 +99,9 @@ MessageEnvelope _message({
     messageUid: 'uid-$id',
     subject: subject,
     bodyPreview: preview,
-    fromAddress: isOutbound ? 'me@example.com' : 'ada@example.com',
-    fromDomain: 'example.com',
+    fromAddress:
+        fromAddress ?? (isOutbound ? 'me@example.com' : 'ada@example.com'),
+    fromDomain: (fromAddress ?? 'example.com').split('@').last,
     isOutbound: isOutbound,
     unread: unread,
     hasAttachments: false,

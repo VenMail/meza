@@ -117,8 +117,9 @@ class _DailyCheckinState extends State<DailyCheckin> {
       'gentle_hello' => 'mm, hey.',
       'time_of_day' =>
         timeOfDay.isEmpty ? 'hi there.' : '${timeOfDay.toLowerCase()}.',
-      'just_thinking' =>
-        handle.isEmpty ? 'i was just thinking about you.' : 'i was just thinking about $handle.',
+      'just_thinking' => handle.isEmpty
+          ? 'i was just thinking about you.'
+          : 'i was just thinking about $handle.',
       'nudge' => nudge.isEmpty ? 'mm, hey.' : nudge,
       'user_leads' => '',
       _ => 'mm, hey.',

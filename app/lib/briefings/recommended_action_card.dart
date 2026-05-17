@@ -44,9 +44,9 @@ enum RecommendationConfidence { high, medium, low }
 @immutable
 class RecommendedAction {
   final RecommendedActionKind kind;
-  final String verbLabel;        // "Reply to George", "Snooze until Monday"
-  final String? bodyDraft;       // ≤3 sentences when [kind] needs prose
-  final String rationale;        // shown under "Why?"
+  final String verbLabel; // "Reply to George", "Snooze until Monday"
+  final String? bodyDraft; // ≤3 sentences when [kind] needs prose
+  final String rationale; // shown under "Why?"
   final RecommendationConfidence confidence;
 
   const RecommendedAction({
@@ -213,7 +213,8 @@ class _RecommendedActionCardState extends State<RecommendedActionCard>
       ),
       cursorColor: MezaColors.accentEmber,
       decoration: InputDecoration(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         filled: true,
         fillColor: MezaColors.surfaceVoid.withOpacity(0.7),
         border: OutlineInputBorder(
@@ -289,7 +290,9 @@ class _RecommendedActionCardState extends State<RecommendedActionCard>
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              _sending ? 'Sending…' : 'Sending in ${widget.undoWindow.inSeconds} s',
+              _sending
+                  ? 'Sending…'
+                  : 'Sending in ${widget.undoWindow.inSeconds} s',
               style: MezaTypography.labelMedium.copyWith(
                 color: MezaColors.inkPrimary,
               ),

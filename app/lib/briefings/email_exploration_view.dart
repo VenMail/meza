@@ -83,8 +83,11 @@ class EmailExplorationView extends ConsumerWidget {
     final recommended = card.recommendedAction;
     if (recommended == null) return null;
     if (!_supportedRecommendation(recommended.kind)) return null;
-    final cited = card.citedEmailIds;
-    if (cited.isEmpty || cited.first == envelope.id) return recommended;
+    final targetIds =
+        recommended.actionPlan?.citations ?? card.evidenceEmailIds;
+    if (targetIds.isEmpty || targetIds.first == envelope.id) {
+      return recommended;
+    }
     return null;
   }
 
@@ -128,14 +131,8 @@ class _EmailExplorationItem extends ConsumerWidget {
               context,
               ref,
               body: body,
-              openComposer: false,
             ),
-            onEdit: () => _queueRecommendedAction(
-              context,
-              ref,
-              body: recommendedAction!.bodyDraft ?? '',
-              openComposer: true,
-            ),
+            onEdit: () => _editRecommendedAction(context, ref),
             onSkip: () => _skipAction(context),
           ),
       ],
@@ -186,7 +183,6 @@ class _EmailExplorationItem extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref, {
     required String body,
-    required bool openComposer,
   }) async {
     final action = recommendedAction;
     if (action == null) return;
@@ -202,7 +198,6 @@ class _EmailExplorationItem extends ConsumerWidget {
     payloadMap.putIfAbsent('subject', () => envelope.subject);
     payloadMap.putIfAbsent('to', () => envelope.fromAddress);
     payloadMap['body'] = body;
-    payloadMap['open_composer'] = openComposer;
     final payload = jsonEncode(payloadMap);
 
     switch (action.kind) {
@@ -230,12 +225,23 @@ class _EmailExplorationItem extends ConsumerWidget {
 
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content:
-            Text(openComposer ? 'Draft queued for review' : 'Action queued'),
-        duration: const Duration(seconds: 2),
+      const SnackBar(
+        content: Text('Action queued'),
+        duration: Duration(seconds: 2),
       ),
     );
+  }
+
+  Future<void> _editRecommendedAction(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final action = recommendedAction;
+    if (action == null) return;
+    final body = await _showEditBodyDialog(context, action);
+    if (body == null) return;
+    if (!context.mounted) return;
+    await _queueRecommendedAction(context, ref, body: body);
   }
 
   void _skipAction(BuildContext context) {
@@ -288,6 +294,49 @@ class _EmailExplorationItem extends ConsumerWidget {
       }
     }
     return null;
+  }
+}
+
+Future<String?> _showEditBodyDialog(
+  BuildContext context,
+  briefing.RecommendedAction action,
+) async {
+  final controller = TextEditingController(text: action.bodyDraft ?? '');
+  try {
+    return await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: MezaColors.surfaceRaised,
+        title: Text(
+          action.verbLabel.isEmpty ? 'Edit action' : action.verbLabel,
+          style: MezaTypography.titleMedium.copyWith(
+            color: MezaColors.inkPrimary,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          minLines: 4,
+          maxLines: 8,
+          decoration: const InputDecoration(labelText: 'Message'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop(controller.text.trim());
+            },
+            child: const Text('Queue'),
+          ),
+        ],
+      ),
+    );
+  } finally {
+    controller.dispose();
   }
 }
 

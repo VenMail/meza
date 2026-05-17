@@ -12,7 +12,7 @@
 //!
 //! The compromise: mezaam.com hosts the OAuth client app (registered
 //! with Google once, for the whole user base), and this module acts as
-//! a thin stateless proxy:
+//! a thin token proxy with a temporary callback rendezvous:
 //!
 //!   * `authorize`: client sends its PKCE code_challenge, we build the
 //!     Google authorization URL with mezaam.com's `client_id` baked in,
@@ -24,15 +24,19 @@
 //!     with Google (same client_secret dance) and return a fresh
 //!     `access_token`.
 //!
-//! **Stateless**: the gateway never persists tokens. The client stores
-//! the refresh_token in its secure storage and uses the access_token
-//! directly against `imap.gmail.com:993` via SASL XOAUTH2. When mezaam
-//! eventually publishes its own first-party mobile OAuth client
-//! (requires full Google verification + sensitive-scope audit), this
-//! proxy layer can be deprecated without a client-side migration — the
-//! endpoints return tokens the same way either way.
+//! The gateway never persists OAuth tokens. The client stores the
+//! refresh_token in its secure storage, while the gateway keeps only a
+//! short-lived in-memory callback code/error keyed by OAuth `state`.
+//! That small rendezvous is deliberate: mobile browser app-link handoff
+//! can fail even after Google successfully redirects to our callback.
+//! Polling by state lets the app finish login after the browser is closed.
 
-use std::env;
+use std::{
+    collections::HashMap,
+    env,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use axum::{
     extract::{Query, State},
@@ -42,6 +46,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tokio::sync::Mutex;
 
 /// Google's documented OAuth 2.0 endpoints. Pinned here rather than
 /// resolved at runtime because Google does not rotate these URLs.
@@ -60,12 +65,15 @@ const GOOGLE_SCOPES: &str = "openid email profile \
                              https://www.googleapis.com/auth/userinfo.email \
                              https://www.googleapis.com/auth/userinfo.profile";
 
+const CALLBACK_TTL_SECS: i64 = 10 * 60;
+
 /// Shared state: the cached OAuth client credentials + an HTTP client.
 /// Cloneable (cheap `Arc`-semantics inside `reqwest::Client`).
 #[derive(Clone)]
 pub struct OauthGoogleState {
     pub client: reqwest::Client,
     pub credentials: Option<GoogleCredentials>,
+    pending_callbacks: Arc<Mutex<HashMap<String, PendingOauthCallback>>>,
 }
 
 #[derive(Clone, Debug)]
@@ -89,11 +97,53 @@ impl OauthGoogleState {
         Self {
             client: reqwest::Client::new(),
             credentials,
+            pending_callbacks: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
     fn credentials(&self) -> Result<&GoogleCredentials, OauthError> {
         self.credentials.as_ref().ok_or(OauthError::NotConfigured)
+    }
+
+    async fn remember_callback(&self, q: &CallbackQuery) {
+        let Some(key) = q.state.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+            tracing::warn!("oauth callback: missing state; deep-link fallback only");
+            return;
+        };
+
+        // This is a temporary rendezvous only. It stores the one-time
+        // authorization code/error, never provider tokens, so Android can
+        // finish sign-in when the custom-scheme deep link is not dispatched.
+        let now = now_unix();
+        let mut pending = self.pending_callbacks.lock().await;
+        prune_pending_callbacks(&mut pending, now);
+        pending.insert(
+            key.to_owned(),
+            PendingOauthCallback {
+                code: q.code.clone(),
+                error: q.error.clone().or_else(|| {
+                    if q.code.is_none() {
+                        Some("no_code".to_owned())
+                    } else {
+                        None
+                    }
+                }),
+                error_description: q.error_description.clone().or_else(|| {
+                    if q.code.is_none() && q.error.is_none() {
+                        Some("Google returned neither a code nor an error".to_owned())
+                    } else {
+                        None
+                    }
+                }),
+                created_at_unix: now,
+            },
+        );
+    }
+
+    async fn take_callback(&self, key: &str) -> Option<PendingOauthCallback> {
+        let mut pending = self.pending_callbacks.lock().await;
+        prune_pending_callbacks(&mut pending, now_unix());
+        pending.remove(key)
     }
 }
 
@@ -382,6 +432,72 @@ pub async fn handle_refresh(
 
 // ── helpers ────────────────────────────────────────────────────────────
 
+// -- callback poll: app rendezvous for unreliable mobile deep links --------
+
+#[derive(Debug, Deserialize)]
+pub struct CallbackPollRequest {
+    pub state: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CallbackPollResponse {
+    pub status: String,
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_description: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct PendingOauthCallback {
+    code: Option<String>,
+    error: Option<String>,
+    error_description: Option<String>,
+    created_at_unix: i64,
+}
+
+/// `POST /v1/oauth/google/poll`
+///
+/// Mobile OAuth has two return paths. The deep link is the fastest one, but
+/// some Android/browser combinations render the callback page and never hand
+/// the custom scheme back to Flutter. The app polls by OAuth `state` so it can
+/// exchange the code even after the browser is closed.
+pub async fn handle_callback_poll(
+    State(state): State<OauthGoogleState>,
+    Json(req): Json<CallbackPollRequest>,
+) -> Result<Json<CallbackPollResponse>, OauthError> {
+    let key = req.state.trim();
+    if key.is_empty() {
+        return Err(OauthError::InvalidRequest("state is required".to_owned()));
+    }
+
+    let Some(callback) = state.take_callback(key).await else {
+        return Ok(Json(CallbackPollResponse {
+            status: "pending".to_owned(),
+            state: key.to_owned(),
+            code: None,
+            error: None,
+            error_description: None,
+        }));
+    };
+
+    let status = if callback.code.as_deref().is_some_and(|s| !s.is_empty()) {
+        "ready"
+    } else {
+        "error"
+    };
+    Ok(Json(CallbackPollResponse {
+        status: status.to_owned(),
+        state: key.to_owned(),
+        code: callback.code,
+        error: callback.error,
+        error_description: callback.error_description,
+    }))
+}
+
 /// Pull the `email` claim from a Google id_token (JWT). We don't verify
 /// the signature here because the token came directly from Google over
 /// TLS on the token endpoint — tampering would require an active MITM
@@ -419,6 +535,17 @@ fn base64_url_decode(s: &str) -> Option<Vec<u8>> {
         .ok()
 }
 
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
+}
+
+fn prune_pending_callbacks(pending: &mut HashMap<String, PendingOauthCallback>, now: i64) {
+    pending.retain(|_, cb| now.saturating_sub(cb.created_at_unix) <= CALLBACK_TTL_SECS);
+}
+
 impl axum::extract::FromRef<crate::app::AppState> for OauthGoogleState {
     fn from_ref(s: &crate::app::AppState) -> Self {
         s.oauth_google.clone()
@@ -453,6 +580,7 @@ pub struct CallbackQuery {
 /// `{type: "meza-oauth", code}` and closes itself. The Flutter web app
 /// listens for this message in `web_oauth_web.dart`.
 pub async fn handle_callback(
+    State(state): State<OauthGoogleState>,
     _headers: axum::http::HeaderMap,
     Query(q): Query<CallbackQuery>,
 ) -> impl IntoResponse {
@@ -468,6 +596,8 @@ pub async fn handle_callback(
     //
     // This removes the previous "Accept-header heuristic" that produced a
     // silent hang on Android / iOS when Google's redirect reached a CCT.
+
+    state.remember_callback(&q).await;
 
     // Build deep-link URL (used by the mobile branch) and (key,val) pair
     // (used by the web branch).
@@ -604,7 +734,44 @@ mod tests {
         let s = OauthGoogleState {
             client: reqwest::Client::new(),
             credentials: None,
+            pending_callbacks: Arc::new(Mutex::new(HashMap::new())),
         };
         assert!(matches!(s.credentials(), Err(OauthError::NotConfigured)));
+    }
+
+    #[tokio::test]
+    async fn callback_poll_returns_code_once() {
+        let s = OauthGoogleState::new();
+        let q = CallbackQuery {
+            code: Some("code-123".to_owned()),
+            state: Some("state-123".to_owned()),
+            error: None,
+            error_description: None,
+        };
+        s.remember_callback(&q).await;
+
+        let first = handle_callback_poll(
+            State(s.clone()),
+            Json(CallbackPollRequest {
+                state: "state-123".to_owned(),
+            }),
+        )
+        .await
+        .expect("poll ok")
+        .0;
+        assert_eq!(first.status, "ready");
+        assert_eq!(first.code.as_deref(), Some("code-123"));
+
+        let second = handle_callback_poll(
+            State(s),
+            Json(CallbackPollRequest {
+                state: "state-123".to_owned(),
+            }),
+        )
+        .await
+        .expect("poll ok")
+        .0;
+        assert_eq!(second.status, "pending");
+        assert!(second.code.is_none());
     }
 }

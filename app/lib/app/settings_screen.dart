@@ -15,11 +15,15 @@ class SettingsScreen extends StatelessWidget {
     this.onDisconnectMail,
     this.onRecoverySetupSubmit,
     this.onConnectCalendar,
+    this.ttsVolume = 1.0,
+    this.onTtsVolumeChanged,
   });
 
   final VoidCallback? onForgetAll;
   final VoidCallback? onDisconnectMail;
   final ValueChanged<RecoverySetupResult>? onRecoverySetupSubmit;
+  final double ttsVolume;
+  final ValueChanged<double>? onTtsVolumeChanged;
 
   /// Called when the user taps "Connect calendar". Hosts wire this to
   /// the Google OAuth re-consent flow (the existing client already
@@ -52,6 +56,12 @@ class SettingsScreen extends StatelessWidget {
             body: 'trusted contacts + a short memory quiz so you can get back '
                 'in if you ever lose this device. no seed phrases, no passwords.',
             onTap: () => _openRecoverySetup(context),
+          ),
+          const SizedBox(height: 24),
+          const _SectionTitle(text: 'voice'),
+          _TtsVolumeTile(
+            initialValue: ttsVolume,
+            onChanged: onTtsVolumeChanged,
           ),
           const SizedBox(height: 24),
           const _SectionTitle(text: 'connections'),
@@ -257,6 +267,81 @@ class _SettingsTile extends StatelessWidget {
               const Icon(Icons.chevron_right, color: MezaColors.inkMuted),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TtsVolumeTile extends StatefulWidget {
+  const _TtsVolumeTile({
+    required this.initialValue,
+    required this.onChanged,
+  });
+
+  final double initialValue;
+  final ValueChanged<double>? onChanged;
+
+  @override
+  State<_TtsVolumeTile> createState() => _TtsVolumeTileState();
+}
+
+class _TtsVolumeTileState extends State<_TtsVolumeTile> {
+  late double _value = widget.initialValue.clamp(0.0, 1.0).toDouble();
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: MezaColors.surfaceRaised,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+        child: Row(
+          children: [
+            Icon(
+              _value < 0.05
+                  ? Icons.volume_off_rounded
+                  : _value < 0.55
+                      ? Icons.volume_down_rounded
+                      : Icons.volume_up_rounded,
+              color: MezaColors.accentEmerald,
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'voice volume',
+                    style: MezaTypography.titleSmall.copyWith(
+                      color: MezaColors.inkPrimary,
+                    ),
+                  ),
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      activeTrackColor: MezaColors.accentEmerald,
+                      inactiveTrackColor:
+                          MezaColors.inkSubtle.withValues(alpha: 0.24),
+                      thumbColor: MezaColors.accentEmerald,
+                      overlayColor:
+                          MezaColors.accentEmerald.withValues(alpha: 0.16),
+                    ),
+                    child: Slider(
+                      value: _value,
+                      min: 0,
+                      max: 1,
+                      divisions: 10,
+                      onChanged: (next) {
+                        setState(() => _value = next);
+                        widget.onChanged?.call(next);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

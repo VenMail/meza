@@ -39,10 +39,38 @@ class GoogleOauthTokens {
   /// True once the access token is within 60s of expiry — callers should
   /// refresh before using. Matches the buffer Google recommends in their
   /// OAuth sample clients.
-  bool get needsRefresh =>
-      DateTime.now().isAfter(
+  bool get needsRefresh => DateTime.now().isAfter(
         acquiredAt.add(Duration(seconds: expiresInSeconds - 60)),
       );
+}
+
+class GoogleOauthCallbackPoll {
+  const GoogleOauthCallbackPoll({
+    required this.status,
+    required this.state,
+    this.code,
+    this.error,
+    this.errorDescription,
+  });
+
+  final String status;
+  final String state;
+  final String? code;
+  final String? error;
+  final String? errorDescription;
+
+  bool get isReady => status == 'ready' && (code?.isNotEmpty ?? false);
+  bool get isError => status == 'error';
+
+  factory GoogleOauthCallbackPoll.fromJson(Map<String, dynamic> json) {
+    return GoogleOauthCallbackPoll(
+      status: json['status'] as String? ?? 'pending',
+      state: json['state'] as String? ?? '',
+      code: json['code'] as String?,
+      error: json['error'] as String?,
+      errorDescription: json['error_description'] as String?,
+    );
+  }
 }
 
 class GoogleOauthClient {
@@ -122,6 +150,22 @@ class GoogleOauthClient {
       refreshToken: rotated ?? refreshToken,
       expiresInSeconds: j['expires_in']! as int,
       acquiredAt: DateTime.now(),
+    );
+  }
+
+  /// Poll for a Google callback captured by the gateway under OAuth `state`.
+  /// The app uses this as a second return path when Android shows the
+  /// callback page but does not dispatch `mezaam://oauth-callback`.
+  Future<GoogleOauthCallbackPoll> pollCallback({
+    required String state,
+  }) async {
+    final resp = await _dio.post<Map<String, dynamic>>(
+      '$gatewayBaseUrl/v1/oauth/google/poll',
+      data: {'state': state},
+      options: Options(responseType: ResponseType.json),
+    );
+    return GoogleOauthCallbackPoll.fromJson(
+      resp.data ?? const <String, dynamic>{},
     );
   }
 

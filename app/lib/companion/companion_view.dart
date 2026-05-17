@@ -218,8 +218,7 @@ class _CompanionViewState extends ConsumerState<CompanionView>
       _startRecording();
     } else {
       _haloAnim.animateTo(0.0,
-          duration: const Duration(milliseconds: 400),
-          curve: Curves.easeOut);
+          duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
       if (!kIsWeb) HapticFeedback.selectionClick();
       _stopRecording();
     }
@@ -272,8 +271,7 @@ class _CompanionViewState extends ConsumerState<CompanionView>
               left: 20,
               child: PrivacyLight(
                 state: widget.initialPrivacy,
-                onTap: () =>
-                    _showPrivacyDetail(context, widget.initialPrivacy),
+                onTap: () => _showPrivacyDetail(context, widget.initialPrivacy),
               ),
             ),
 
@@ -297,87 +295,86 @@ class _CompanionViewState extends ConsumerState<CompanionView>
                       onTapUp: (_) => _onTouchEnd(),
                       onTapCancel: _onTouchEnd,
                       child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // Character — long-press opens text fallback.
-                          // Outer Stack adds the pulsing halo in always-on mode.
-                          Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              // Big halo pulse (always-on mode).
-                              AnimatedBuilder(
-                                animation: _haloAnim,
-                                builder: (_, __) {
-                                  if (!_alwaysListening &&
-                                      _haloAnim.value == 0.0) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  final scale =
-                                      1.0 + _haloAnim.value * 0.22;
-                                  final opacity =
-                                      (_alwaysListening ? 0.14 : 0.0) +
-                                          _haloAnim.value * 0.10;
-                                  return Container(
-                                    width: _charSize * scale,
-                                    height: _charSize * scale,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: widget.voicePalette.primary
-                                          .withValues(alpha: opacity),
-                                    ),
-                                  );
-                                },
-                              ),
-
-                              // Character.
-                              GestureDetector(
-                                onLongPress: _toggleTextInput,
-                                child: MezaCharacter(
-                                  key: _charKey,
-                                  palette: widget.voicePalette,
-                                  mood: _mood,
-                                  size: _charSize,
-                                  controller: _charCtrl,
-                                  interactive: false,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // Character — long-press opens text fallback.
+                            // Outer Stack adds the pulsing halo in always-on mode.
+                            Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                // Big halo pulse (always-on mode).
+                                AnimatedBuilder(
+                                  animation: _haloAnim,
+                                  builder: (_, __) {
+                                    if (!_alwaysListening &&
+                                        _haloAnim.value == 0.0) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    final scale = 1.0 + _haloAnim.value * 0.22;
+                                    final opacity =
+                                        (_alwaysListening ? 0.14 : 0.0) +
+                                            _haloAnim.value * 0.10;
+                                    return Container(
+                                      width: _charSize * scale,
+                                      height: _charSize * scale,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: widget.voicePalette.primary
+                                            .withValues(alpha: opacity),
+                                      ),
+                                    );
+                                  },
                                 ),
+
+                                // Character.
+                                GestureDetector(
+                                  onLongPress: _toggleTextInput,
+                                  child: MezaCharacter(
+                                    key: _charKey,
+                                    palette: widget.voicePalette,
+                                    mood: _mood,
+                                    size: _charSize,
+                                    controller: _charCtrl,
+                                    interactive: false,
+                                  ),
+                                ),
+                              ],
+                            ),
+
+                            const SizedBox(height: 16),
+
+                            // Live partial caption (listening) OR context label
+                            // ("thinking…" / "looking it up…"). Partials update
+                            // as the relay streams Speechmatics/Deepgram
+                            // interim results.
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 200),
+                              child: _partialText.trim().isNotEmpty
+                                  ? _PartialCaption(
+                                      key: const ValueKey('partial'),
+                                      text: _partialText,
+                                    )
+                                  : _contextLabel != null
+                                      ? _ContextLabel(
+                                          key: ValueKey(_contextLabel),
+                                          label: _contextLabel!,
+                                        )
+                                      : const SizedBox(height: 20),
+                            ),
+
+                            // Optional captions below.
+                            if (widget.captions != null) ...[
+                              const SizedBox(height: 12),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 24),
+                                child: CaptionSurface(lines: widget.captions),
                               ),
                             ],
-                          ),
-
-                          const SizedBox(height: 16),
-
-                          // Live partial caption (listening) OR context label
-                          // ("thinking…" / "looking it up…"). Partials update
-                          // as the relay streams Speechmatics/Deepgram
-                          // interim results.
-                          AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 200),
-                            child: _partialText.trim().isNotEmpty
-                                ? _PartialCaption(
-                                    key: const ValueKey('partial'),
-                                    text: _partialText,
-                                  )
-                                : _contextLabel != null
-                                    ? _ContextLabel(
-                                        key: ValueKey(_contextLabel),
-                                        label: _contextLabel!,
-                                      )
-                                    : const SizedBox(height: 20),
-                          ),
-
-                          // Optional captions below.
-                          if (widget.captions != null) ...[
-                            const SizedBox(height: 12),
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 24),
-                              child: CaptionSurface(lines: widget.captions),
-                            ),
                           ],
-                        ],
+                        ),
                       ),
-                    ),
                     ),
                   ),
                 ),
@@ -400,8 +397,7 @@ class _CompanionViewState extends ConsumerState<CompanionView>
                       child: _MicButton(
                         isRecording: _isRecording || _alwaysListening,
                         isProcessing:
-                            _pipeline.currentState.phase ==
-                            SttPhase.processing,
+                            _pipeline.currentState.phase == SttPhase.processing,
                         palette: widget.voicePalette,
                         isAlwaysOn: _alwaysListening,
                       ),
@@ -496,8 +492,7 @@ class _CompanionViewState extends ConsumerState<CompanionView>
     );
   }
 
-  void _toggleTextInput() =>
-      setState(() => _showTextInput = !_showTextInput);
+  void _toggleTextInput() => setState(() => _showTextInput = !_showTextInput);
 
   void _showPrivacyDetail(BuildContext context, PrivacyLightState state) {
     showModalBottomSheet(
@@ -605,9 +600,8 @@ class _MicButtonState extends State<_MicButton>
     final isAlwaysOn = widget.isAlwaysOn;
 
     // Always-on uses emerald accent; regular recording uses ember.
-    final activeColor = isAlwaysOn
-        ? MezaColors.accentEmerald
-        : MezaColors.accentEmber;
+    final activeColor =
+        isAlwaysOn ? MezaColors.accentEmerald : MezaColors.accentEmber;
 
     return AnimatedBuilder(
       animation: _pulse,
@@ -620,8 +614,7 @@ class _MicButtonState extends State<_MicButton>
                     (isAlwaysOn ? 12.0 : 8.0)
             : 0.0;
         final ringOpacity = isActive
-            ? (isAlwaysOn ? 0.18 : 0.22) *
-                (1.0 - _pulse.value * 0.3)
+            ? (isAlwaysOn ? 0.18 : 0.22) * (1.0 - _pulse.value * 0.3)
             : 0.0;
 
         return SizedBox(

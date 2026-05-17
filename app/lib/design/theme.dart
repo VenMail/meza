@@ -183,7 +183,8 @@ class _MezaThemeState extends State<MezaTheme> with WidgetsBindingObserver {
     final reduceMotion = widget.reduceMotionOverride ??
         MediaQuery.maybeDisableAnimationsOf(context) ??
         false;
-    final phase = widget.phaseOverride ?? TimeOfDayPhase.fromDate(DateTime.now());
+    final phase =
+        widget.phaseOverride ?? TimeOfDayPhase.fromDate(DateTime.now());
     final env = MezaEnvironment(phase: phase, reduceMotion: reduceMotion);
     return _MezaThemeScope(env: env, child: widget.child);
   }

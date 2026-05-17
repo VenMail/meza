@@ -279,6 +279,10 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _DeckHeader(index: _index, total: total, category: card.category),
+          if (widget.briefing.spokenIntro.trim().isNotEmpty) ...[
+            const SizedBox(height: 10),
+            _SpokenIntroCard(text: widget.briefing.spokenIntro),
+          ],
           const SizedBox(height: 12),
           Expanded(
             child: GestureDetector(
@@ -290,6 +294,11 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
                   _advance(forward: false);
                 }
               },
+              onTap: () => _speak(
+                card.spokenLine.trim().isNotEmpty
+                    ? card.spokenLine
+                    : card.screenLine,
+              ),
               onLongPress: () => _speak(card.spokenLine),
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 240),
@@ -359,6 +368,35 @@ class _BriefingDeckState extends ConsumerState<BriefingDeck> {
 
 // ── Card face ──────────────────────────────────────────────────────
 
+class _SpokenIntroCard extends StatelessWidget {
+  const _SpokenIntroCard({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: MezaColors.surfaceOverlay,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: MezaColors.inkSubtle.withValues(alpha: 0.12),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Text(
+        text,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: MezaTypography.bodyMedium.copyWith(
+          color: MezaColors.inkPrimary.withValues(alpha: 0.88),
+          height: 1.32,
+        ),
+      ),
+    );
+  }
+}
+
 class _CardFace extends StatelessWidget {
   const _CardFace({
     super.key,
@@ -373,13 +411,35 @@ class _CardFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final primarySummary = card.primarySummary;
     return Container(
       decoration: BoxDecoration(
-        color: MezaColors.surfaceRaised,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            palette.primary.withValues(alpha: 0.12),
+            MezaColors.surfaceRaised,
+            MezaColors.surfaceOverlay.withValues(alpha: 0.82),
+          ],
+          stops: const [0.0, 0.46, 1.0],
+        ),
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
           color: palette.primary.withValues(alpha: 0.22),
         ),
+        boxShadow: [
+          BoxShadow(
+            color: palette.primary.withValues(alpha: 0.10),
+            blurRadius: 32,
+            offset: const Offset(0, 18),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.26),
+            blurRadius: 44,
+            offset: const Offset(0, 22),
+          ),
+        ],
       ),
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -398,24 +458,42 @@ class _CardFace extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          Text(
-            card.headline,
-            style: MezaTypography.titleLarge.copyWith(
-              color: MezaColors.inkPrimary,
-              height: 1.2,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
           const SizedBox(height: 10),
           Expanded(
             child: SingleChildScrollView(
-              child: _BucketSummary(card: card, palette: palette),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (primarySummary.isNotEmpty)
+                    _PrimaryBriefingSummary(
+                      text: primarySummary,
+                      palette: palette,
+                    ),
+                  if (card.headline.trim().isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      card.headline,
+                      style: MezaTypography.titleMedium.copyWith(
+                        color: MezaColors.inkPrimary,
+                        height: 1.2,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  _BucketSummary(card: card, palette: palette),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 12),
-          if (card.citedEmailIds.isNotEmpty)
+          if (card.evidenceEmailIds.isNotEmpty)
             _ExploreEmailsButton(card: card, palette: palette),
+          if (card.evidenceEmailIds.isEmpty && _hasReadableContent(card))
+            _PromptChip(
+              label: 'What is this based on?',
+              onTap: () => onPromptTap('What is this based on?'),
+            ),
           if (card.diveInPrompts.isNotEmpty) ...[
             const SizedBox(height: 10),
             Wrap(
@@ -441,6 +519,62 @@ class _CardFace extends StatelessWidget {
   }
 }
 
+class _PrimaryBriefingSummary extends StatelessWidget {
+  const _PrimaryBriefingSummary({required this.text, required this.palette});
+
+  final String text;
+  final VoicePalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 15, 16, 16),
+      decoration: BoxDecoration(
+        color: MezaColors.surfaceVoid.withValues(alpha: 0.34),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: palette.primary.withValues(alpha: 0.20),
+          width: 0.7,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.graphic_eq_rounded, color: palette.primary, size: 16),
+              const SizedBox(width: 8),
+              Text(
+                'Heard first',
+                style: MezaTypography.labelSmall.copyWith(
+                  color: palette.primary,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          Text(
+            text,
+            style: MezaTypography.bodyLarge.copyWith(
+              color: MezaColors.inkPrimary,
+              height: 1.45,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+bool _hasReadableContent(BriefingCard card) =>
+    card.headline.trim().isNotEmpty ||
+    card.screenLine.trim().isNotEmpty ||
+    card.spokenLine.trim().isNotEmpty;
+
 class _ExploreEmailsButton extends ConsumerWidget {
   const _ExploreEmailsButton({required this.card, required this.palette});
   final BriefingCard card;
@@ -448,7 +582,7 @@ class _ExploreEmailsButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final count = card.citedEmailIds.length;
+    final count = card.evidenceEmailIds.length;
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: () => _openPicker(context, ref),
@@ -485,10 +619,20 @@ class _ExploreEmailsButton extends ConsumerWidget {
   Future<void> _openPicker(BuildContext context, WidgetRef ref) async {
     final storeAsync = ref.read(mailStoreProvider);
     final store = storeAsync.asData?.value;
-    if (store == null) return;
-    final envelopes = await store.findByIds(card.citedEmailIds);
+    if (store == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Mail cache is still loading')),
+      );
+      return;
+    }
+    final envelopes = await store.findByIds(card.evidenceEmailIds);
     if (!context.mounted) return;
-    if (envelopes.isEmpty) return;
+    if (envelopes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cited mail is not on this device yet')),
+      );
+      return;
+    }
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => EmailExplorationView(card: card, envelopes: envelopes),
     ));
@@ -504,6 +648,10 @@ class _BucketSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (card.dayBuckets.isEmpty) {
+      if (card.body.trim().isEmpty ||
+          card.body.trim() == card.primarySummary.trim()) {
+        return const SizedBox.shrink();
+      }
       return Text(
         card.body,
         style: MezaTypography.bodyLarge.copyWith(
@@ -1288,9 +1436,20 @@ class _RecommendedActionWidget extends ConsumerWidget {
   Future<void> _executeAction(BuildContext context, WidgetRef ref) async {
     HapticFeedback.mediumImpact();
     final store = ref.read(mailStoreProvider).asData?.value;
-    if (store == null) return;
-    final envelopes = await store.findByIds(card.citedEmailIds);
-    if (!context.mounted || envelopes.isEmpty) return;
+    if (store == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Mail cache is still loading')),
+      );
+      return;
+    }
+    final envelopes = await store.findByIds(card.evidenceEmailIds);
+    if (!context.mounted) return;
+    if (envelopes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Cited mail is not on this device yet')),
+      );
+      return;
+    }
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => EmailExplorationView(card: card, envelopes: envelopes),
     ));

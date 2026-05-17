@@ -46,7 +46,7 @@ class ConversationMessage {
   final String fromDisplay;
   final DateTime sentAt;
   final String body;
-  final String? quotedTail;        // collapsed reply chain text
+  final String? quotedTail; // collapsed reply chain text
   final bool isOutbound;
 
   const ConversationMessage({
@@ -68,6 +68,7 @@ class ConversationView extends StatefulWidget {
     required this.messages,
     required this.onSendReply,
     this.replyAllByDefault = true,
+    this.initialDraft,
   });
 
   final String subject;
@@ -83,6 +84,7 @@ class ConversationView extends StatefulWidget {
   }) onSendReply;
 
   final bool replyAllByDefault;
+  final String? initialDraft;
 
   @override
   State<ConversationView> createState() => _ConversationViewState();
@@ -98,6 +100,11 @@ class _ConversationViewState extends State<ConversationView> {
   void initState() {
     super.initState();
     _replyAll = widget.replyAllByDefault;
+    final draft = widget.initialDraft?.trim();
+    if (draft != null && draft.isNotEmpty) {
+      _composer.text = draft;
+      _composer.selection = TextSelection.collapsed(offset: draft.length);
+    }
   }
 
   @override
@@ -130,9 +137,7 @@ class _ConversationViewState extends State<ConversationView> {
             .map((p) => p.address)
             .toSet()
             .toList(growable: false)
-        : [
-            if (_mostRecentInboundAddress != null) _mostRecentInboundAddress!
-          ];
+        : [if (_mostRecentInboundAddress != null) _mostRecentInboundAddress!];
     try {
       await widget.onSendReply(body: text, recipients: recipients);
       if (!mounted) return;
@@ -171,7 +176,7 @@ class _ConversationViewState extends State<ConversationView> {
           ),
           Container(
             height: 0.5,
-            color: MezaColors.inkSubtle.withOpacity(0.18),
+            color: MezaColors.inkSubtle.withValues(alpha: 0.18),
           ),
           Expanded(
             child: ListView.builder(
@@ -183,7 +188,7 @@ class _ConversationViewState extends State<ConversationView> {
           ),
           Container(
             height: 0.5,
-            color: MezaColors.inkSubtle.withOpacity(0.18),
+            color: MezaColors.inkSubtle.withValues(alpha: 0.18),
           ),
           _Composer(
             controller: _composer,
@@ -261,13 +266,13 @@ class _ParticipantChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: selected
-              ? MezaColors.accentEmber.withOpacity(0.14)
+              ? MezaColors.accentEmber.withValues(alpha: 0.14)
               : MezaColors.surfaceRaised,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(
             color: selected
-                ? MezaColors.accentEmber.withOpacity(0.55)
-                : MezaColors.inkSubtle.withOpacity(0.18),
+                ? MezaColors.accentEmber.withValues(alpha: 0.55)
+                : MezaColors.inkSubtle.withValues(alpha: 0.18),
             width: 0.5,
           ),
         ),
@@ -304,8 +309,8 @@ class _ParticipantChip extends StatelessWidget {
   String _relativeShort(DateTime dt) {
     final diff = DateTime.now().difference(dt);
     if (diff.inMinutes < 60) return '${diff.inMinutes}m';
-    if (diff.inHours < 24)   return '${diff.inHours}h';
-    if (diff.inDays < 7)     return '${diff.inDays}d';
+    if (diff.inHours < 24) return '${diff.inHours}h';
+    if (diff.inDays < 7) return '${diff.inDays}d';
     return '${(diff.inDays / 7).floor()}w';
   }
 }
@@ -317,10 +322,10 @@ class _TierDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = switch (tier) {
-      ParticipantTier.close   => MezaColors.accentEmerald,
-      ParticipantTier.peer    => MezaColors.accentEmber,
+      ParticipantTier.close => MezaColors.accentEmerald,
+      ParticipantTier.peer => MezaColors.accentEmber,
       ParticipantTier.tracked => MezaColors.accentStone,
-      ParticipantTier.unknown => MezaColors.inkSubtle.withOpacity(0.55),
+      ParticipantTier.unknown => MezaColors.inkSubtle.withValues(alpha: 0.55),
     };
     return Container(
       width: 6,
@@ -350,20 +355,18 @@ class _MessageRowState extends State<_MessageRow> {
   Widget build(BuildContext context) {
     final m = widget.message;
     final accent = m.isOutbound
-        ? MezaColors.accentEmber.withOpacity(0.18)
+        ? MezaColors.accentEmber.withValues(alpha: 0.18)
         : MezaColors.surfaceRaised;
-    final align = m.isOutbound
-        ? CrossAxisAlignment.end
-        : CrossAxisAlignment.start;
+    final align =
+        m.isOutbound ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Column(
         crossAxisAlignment: align,
         children: [
           Row(
-            mainAxisAlignment: m.isOutbound
-                ? MainAxisAlignment.end
-                : MainAxisAlignment.start,
+            mainAxisAlignment:
+                m.isOutbound ? MainAxisAlignment.end : MainAxisAlignment.start,
             children: [
               Text(
                 m.fromDisplay.isEmpty ? m.fromAddress : m.fromDisplay,
@@ -390,7 +393,7 @@ class _MessageRowState extends State<_MessageRow> {
               color: accent,
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
-                color: MezaColors.inkSubtle.withOpacity(0.14),
+                color: MezaColors.inkSubtle.withValues(alpha: 0.14),
                 width: 0.5,
               ),
             ),
@@ -435,9 +438,10 @@ class _MessageRowState extends State<_MessageRow> {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(
-                  color: MezaColors.surfaceVoid.withOpacity(0.5),
+                  color: MezaColors.surfaceVoid.withValues(alpha: 0.5),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
@@ -496,7 +500,7 @@ class _Composer extends StatelessWidget {
               onTap: onToggleScope,
               child: Text(
                 replyAll
-                    ? 'Replying to all $recipientCount participants — long-press send to reply only'
+                    ? 'Replying to all $recipientCount participants — tap to reply privately'
                     : 'Replying privately — tap to switch to reply-all',
                 style: MezaTypography.labelSmall.copyWith(
                   color: MezaColors.inkMuted,
@@ -533,21 +537,21 @@ class _Composer extends StatelessWidget {
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                         borderSide: BorderSide(
-                          color: MezaColors.inkSubtle.withOpacity(0.18),
+                          color: MezaColors.inkSubtle.withValues(alpha: 0.18),
                           width: 0.5,
                         ),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                         borderSide: BorderSide(
-                          color: MezaColors.inkSubtle.withOpacity(0.18),
+                          color: MezaColors.inkSubtle.withValues(alpha: 0.18),
                           width: 0.5,
                         ),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
                         borderSide: BorderSide(
-                          color: MezaColors.accentEmber.withOpacity(0.55),
+                          color: MezaColors.accentEmber.withValues(alpha: 0.55),
                           width: 0.8,
                         ),
                       ),
@@ -582,7 +586,8 @@ class _SendButton extends StatelessWidget {
           foregroundColor: MezaColors.surfaceVoid,
           padding: EdgeInsets.zero,
           elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
         child: loading
             ? const SizedBox(
@@ -590,7 +595,8 @@ class _SendButton extends StatelessWidget {
                 height: 16,
                 child: CircularProgressIndicator(strokeWidth: 1.6),
               )
-            : const Icon(Icons.arrow_upward, size: 20, color: MezaColors.surfaceVoid),
+            : const Icon(Icons.arrow_upward,
+                size: 20, color: MezaColors.surfaceVoid),
       ),
     );
   }

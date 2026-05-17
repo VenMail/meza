@@ -1,7 +1,7 @@
 name: mezaam
 description: Mezaam - Your voice companion for the people you love.
 publish_to: 'none'
-version: 0.4.0+4
+version: 0.4.7+11
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

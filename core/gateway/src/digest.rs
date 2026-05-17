@@ -12,15 +12,13 @@
 //!   3. Runs `mezaam_triage::classify` on each (rule + relationship layer;
 //!      no LLM needed for the wow moment).
 //!   4. Passes the scored verdicts to `mezaam_digest::compose`.
-//!   5. Appends an "app download" nudge card at the end.
+//!   5. Returns only mailbox-derived cards; install prompts live in web UI.
 //!
 //! Phase 2: server-side Gmail sync workers will replace the per-request
 //! token-forwarding. The response shape is stable either way.
 
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
-use mezaam_digest::compose::{
-    compose as digest_compose, DigestInputs, EnrichedVerdict, GrowthNudge,
-};
+use mezaam_digest::compose::{compose as digest_compose, DigestInputs, EnrichedVerdict};
 use mezaam_digest::Digest;
 use mezaam_triage::{classify, Bucket, EnvelopeSignals, HeaderFacts};
 use serde::{Deserialize, Serialize};
@@ -228,12 +226,15 @@ async fn fetch_and_compose(token: &str, name: &str, now: i64) -> anyhow::Result<
     let inputs = DigestInputs {
         verdicts,
         people_gaps: vec![],
-        growth: Some(GrowthNudge {
-            event_id: "app-download".to_owned(),
-            headline: "Get the best of Mezaam".to_owned(),
-            body: "Download the app for voice replies, proactive nudges, and all your inboxes in one place — even when you're on the go.".to_owned(),
-        }),
-        greeting_name: if name.is_empty() { None } else { Some(name.to_owned()) },
+        // App-install nudges belong to the web shell, not to mailbox content.
+        // Keeping them out of the digest prevents native users from hearing
+        // "download the app" inside the app and keeps the deck focused on mail.
+        growth: None,
+        greeting_name: if name.is_empty() {
+            None
+        } else {
+            Some(name.to_owned())
+        },
         now_unix: now,
     };
 
@@ -241,10 +242,7 @@ async fn fetch_and_compose(token: &str, name: &str, now: i64) -> anyhow::Result<
 
     // Serialise — whether digest_compose succeeded or we need a minimal fallback.
     if let Some(d) = digest {
-        let mut v = serde_json::to_value(&d)?;
-        // Append app-download card if not already last.
-        append_download_card(&mut v, now);
-        return Ok(v);
+        return Ok(serde_json::to_value(&d)?);
     }
 
     // Compose returned None (fewer than MIN_CARDS worthwhile signals).
@@ -407,41 +405,11 @@ fn minimal_digest_from_raw(msgs: &[Value], name: &str, now: i64) -> anyhow::Resu
         }));
     }
 
-    // Always append the download nudge.
-    cards.push(download_card());
-
     Ok(json!({
         "generated_at_unix": now,
         "spoken_intro": spoken_intro,
         "cards": cards
     }))
-}
-
-/// Append (or replace) the last card with the app-download nudge.
-fn append_download_card(v: &mut Value, _now: i64) {
-    if let Some(cards) = v["cards"].as_array_mut() {
-        // Only add if not already there.
-        let already = cards
-            .last()
-            .and_then(|c| c["id"].as_str())
-            .map(|id| id == "app-download")
-            .unwrap_or(false);
-        if !already {
-            cards.push(download_card());
-        }
-    }
-}
-
-fn download_card() -> Value {
-    json!({
-        "id": "app-download",
-        "kind": "growth_nudge",
-        "headline": "Get the full Mezaam experience",
-        "body": "You're on web — download the app for voice replies, proactive nudges, push alerts, and all your inboxes in one place.",
-        "spoken_line": "You're on the web app. Download Mezaam for Android to get voice replies, proactive nudges, and the full experience.",
-        "intent": { "kind": "dismiss" },
-        "mood": 3
-    })
 }
 
 fn welcome_cards() -> Value {

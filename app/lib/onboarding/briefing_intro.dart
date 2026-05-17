@@ -155,7 +155,8 @@ class _BriefingIntroState extends ConsumerState<BriefingIntro> {
       setState(() {
         _phase = _Phase.done;
         _mood = MezaMood.warm;
-        _subtitle = "Your inbox is quiet. I'll check back when something lands.";
+        _subtitle =
+            "Your inbox is quiet. I'll check back when something lands.";
       });
       await _speak(_subtitle);
       if (!mounted) return;
@@ -545,13 +546,13 @@ class _KindBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, icon) = switch (kind) {
-      CardKind.lovedOnes    => ('People', Icons.favorite_border_rounded),
-      CardKind.reply        => ('Reply needed', Icons.reply_rounded),
-      CardKind.important    => ('Important', Icons.priority_high_rounded),
-      CardKind.bill         => ('Bill', Icons.receipt_long_rounded),
-      CardKind.newsletter   => ('Newsletter', Icons.article_outlined),
-      CardKind.peopleGap    => ('Check in', Icons.person_outline_rounded),
-      CardKind.growthNudge  => ('Opportunity', Icons.trending_up_rounded),
+      CardKind.lovedOnes => ('People', Icons.favorite_border_rounded),
+      CardKind.reply => ('Reply needed', Icons.reply_rounded),
+      CardKind.important => ('Important', Icons.priority_high_rounded),
+      CardKind.bill => ('Bill', Icons.receipt_long_rounded),
+      CardKind.newsletter => ('Newsletter', Icons.article_outlined),
+      CardKind.peopleGap => ('Check in', Icons.person_outline_rounded),
+      CardKind.growthNudge => ('Opportunity', Icons.trending_up_rounded),
     };
 
     return Row(

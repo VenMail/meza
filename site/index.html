@@ -122,25 +122,77 @@
       </p>
     </div>
     <div class="story-visual">
-      <div class="card-stack">
-        <div class="mock-card card-back-2"></div>
-        <div class="mock-card card-back-1"></div>
-        <div class="mock-card card-front">
-          <div class="card-header">
-            <svg class="card-meza" viewBox="0 0 36 36" aria-hidden="true">
-              <defs><linearGradient id="cm-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF7B6B"/><stop offset="55%" stop-color="#FF8A3D"/><stop offset="100%" stop-color="#FFC94D"/></linearGradient></defs>
-              <path d="M18 2 C 25 2, 32 8, 32 16 C 33 24, 27 32, 18 32 C 10 32, 3 26, 3 18 C 3 9, 10 2, 18 2 Z" fill="url(#cm-g)"/>
-              <ellipse cx="13" cy="16" rx="1.4" ry="2.3" fill="#1B1613" opacity="0.88"/>
-              <ellipse cx="23" cy="16" rx="1.4" ry="2.3" fill="#1B1613" opacity="0.88"/>
-            </svg>
-            <span class="card-label">Personal</span>
+      <div class="briefing-demo" data-briefing-demo>
+        <div class="briefing-demo-top">
+          <div class="briefing-status">
+            <span class="status-light"></span>
+            <span>Overnight pass</span>
           </div>
-          <div class="card-headline">Mom wrote. Ben's waiting.</div>
-          <div class="card-body-text">Your mom sent a quick note from the garden. Ben asked about Saturday — still no reply from you.</div>
-          <div class="card-prompts">
-            <span class="prompt-chip">What did Mom say?</span>
-            <span class="prompt-chip">Reply to Ben?</span>
+          <span class="briefing-count" data-briefing-count>24 emails -> 4 cards</span>
+        </div>
+
+        <div class="briefing-tabs" role="tablist" aria-label="Briefing categories">
+          <button class="briefing-tab active" type="button" role="tab" aria-selected="true" data-briefing-tab="personal">Personal</button>
+          <button class="briefing-tab" type="button" role="tab" aria-selected="false" data-briefing-tab="career">Career</button>
+          <button class="briefing-tab" type="button" role="tab" aria-selected="false" data-briefing-tab="news">News</button>
+          <button class="briefing-tab" type="button" role="tab" aria-selected="false" data-briefing-tab="opportunities">Opportunities</button>
+        </div>
+
+        <div class="briefing-stage">
+          <div class="mail-stream" aria-label="Source inbox preview" data-mail-stream>
+            <button class="mail-source active" type="button">
+              <span class="source-priority">10</span>
+              <span class="source-copy">
+                <strong>Mom</strong>
+                <span>garden photo before bed</span>
+              </span>
+              <span class="source-tag">loved</span>
+            </button>
+            <button class="mail-source" type="button">
+              <span class="source-priority">9</span>
+              <span class="source-copy">
+                <strong>Ben</strong>
+                <span>ride Saturday?</span>
+              </span>
+              <span class="source-tag">reply</span>
+            </button>
           </div>
+
+          <article class="briefing-card" aria-live="polite">
+            <div class="card-header">
+              <svg class="card-meza" viewBox="0 0 36 36" aria-hidden="true">
+                <defs><linearGradient id="cm-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF7B6B"/><stop offset="55%" stop-color="#FF8A3D"/><stop offset="100%" stop-color="#FFC94D"/></linearGradient></defs>
+                <path d="M18 2 C 25 2, 32 8, 32 16 C 33 24, 27 32, 18 32 C 10 32, 3 26, 3 18 C 3 9, 10 2, 18 2 Z" fill="url(#cm-g)"/>
+                <ellipse cx="13" cy="16" rx="1.4" ry="2.3" fill="#1B1613" opacity="0.88"/>
+                <ellipse cx="23" cy="16" rx="1.4" ry="2.3" fill="#1B1613" opacity="0.88"/>
+              </svg>
+              <span class="card-label" data-card-label>Personal</span>
+              <span class="card-rank" data-card-rank>2 threads</span>
+            </div>
+            <div class="card-headline" data-card-headline>Mom wrote. Ben's waiting.</div>
+            <div class="card-body-text" data-card-body>Your mom sent a quick note from the garden. Ben asked about Saturday - still no reply from you.</div>
+            <div class="card-prompts" data-card-prompts>
+              <button class="prompt-chip active" type="button">What did Mom say?</button>
+              <button class="prompt-chip" type="button">Reply to Ben?</button>
+            </div>
+            <div class="deck-controls" aria-label="Browse briefing cards">
+              <button class="deck-button" type="button" data-briefing-prev aria-label="Previous card">Prev</button>
+              <span data-card-position>1 of 4</span>
+              <button class="deck-button" type="button" data-briefing-next aria-label="Next card">Next</button>
+            </div>
+          </article>
+        </div>
+
+        <div class="briefing-detail" aria-live="polite">
+          <div>
+            <span class="detail-kicker">Dive-in</span>
+            <strong data-detail-title>Mom sent a garden photo.</strong>
+          </div>
+          <p data-detail-body>Meza keeps the emotional note and the pending ask together, then quiets shipping notices and receipts behind it.</p>
+          <ul data-detail-list>
+            <li>Mom: warm note, photo attached, no action needed.</li>
+            <li>Ben: direct question, reply waiting since last night.</li>
+          </ul>
         </div>
       </div>
     </div>
@@ -371,9 +423,9 @@
   <h2 class="center">Ready when you are.</h2>
   <p class="download-sub center">Android and Windows now. iOS coming.</p>
   <div class="download-row">
-    <a class="btn primary big" href="/download/mezaam-v0.4.0.apk" download>
+    <a class="btn primary big" href="/download/mezaam-latest.apk" download>
       <span class="btn-title">Android APK</span>
-      <span class="btn-sub">v0.4.0 · Allow unknown sources · installs directly</span>
+      <span class="btn-sub">v0.4.7 - Allow unknown sources - installs directly</span>
     </a>
     <a class="btn primary big" href="/download/mezaam-windows.zip" download>
       <span class="btn-title">Windows</span>
@@ -433,18 +485,244 @@ document.querySelectorAll('.inbox-row.loved').forEach(row => {
   row.addEventListener('mouseleave', () => row.classList.remove('pulse'));
 });
 
-// ── Card stack tilt on hover ──────────────────────────────────
-const cardFront = document.querySelector('.card-front');
-if (cardFront) {
-  cardFront.addEventListener('mousemove', (e) => {
-    const rect = cardFront.getBoundingClientRect();
+// ── Morning briefing demo ─────────────────────────────────────
+const briefingDemo = document.querySelector('[data-briefing-demo]');
+const briefingCards = {
+  personal: {
+    label: 'Personal',
+    count: '6 personal emails -> 1 card',
+    rank: '2 threads',
+    headline: "Mom wrote. Ben's waiting.",
+    body: 'Your mom sent a quick note from the garden. Ben asked about Saturday - still no reply from you.',
+    prompts: [
+      {
+        label: 'What did Mom say?',
+        title: 'Mom sent a garden photo.',
+        body: 'Meza keeps the emotional note and the pending ask together, then quiets shipping notices and receipts behind it.',
+        bullets: ['Mom: warm note, photo attached, no action needed.', 'Ben: direct question, reply waiting since last night.'],
+      },
+      {
+        label: 'Reply to Ben?',
+        title: 'Ben needs a yes or no.',
+        body: 'The thread has one unanswered question and no calendar conflict. Meza can draft a short reply in your voice.',
+        bullets: ['Suggested reply: "Saturday works. Morning ride?"', 'Tone: casual, direct, no apology spiral.'],
+      },
+    ],
+    sources: [
+      {
+        priority: '10',
+        from: 'Mom',
+        snippet: 'garden photo before bed',
+        tag: 'loved',
+        title: 'Mom is a keep-close thread.',
+        body: 'Relationship history outranks bulk signals, so her note stays in Personal even if it has an attachment.',
+        bullets: ['Closeness: high', 'Action: none', 'Why surfaced: warm relationship touchpoint'],
+      },
+      {
+        priority: '9',
+        from: 'Ben',
+        snippet: 'ride Saturday?',
+        tag: 'reply',
+        title: 'Ben has the pending action.',
+        body: 'Meza spots the question mark, your missing reply, and the recent cadence between you two.',
+        bullets: ['Closeness: medium-high', 'Action: reply', 'Why surfaced: unanswered direct ask'],
+      },
+      {
+        priority: '2',
+        from: 'Store receipt',
+        snippet: 'your order shipped',
+        tag: 'quiet',
+        title: 'Receipts move out of the way.',
+        body: 'Useful, but not morning-card material. It stays searchable and does not compete with people.',
+        bullets: ['Bucket: service', 'Action: none', 'Why quieted: automated update'],
+      },
+    ],
+  },
+  career: {
+    label: 'Career',
+    count: '9 work emails -> 1 card',
+    rank: '3 threads',
+    headline: 'Mara needs a decision. LaunchOps moved.',
+    body: 'A client is waiting on pricing, LaunchOps moved the review to Thursday, and a recruiter followed up once.',
+    prompts: [
+      {
+        label: 'Work blockers?',
+        title: 'Two decisions are blocking motion.',
+        body: 'The pricing answer is the only urgent item. The review move is informational unless you need to prepare materials.',
+        bullets: ['Mara: pricing approval due today.', 'LaunchOps: review moved to Thursday.', 'Recruiter: low-pressure follow-up.'],
+      },
+      {
+        label: 'Draft Mara reply',
+        title: 'A concise reply is enough.',
+        body: 'Meza can preserve your tone and answer the actual ask without reopening the whole proposal thread.',
+        bullets: ['Intent: approve pricing range.', 'Tone: confident, plain.', 'Next step: send or edit draft.'],
+      },
+    ],
+    sources: [
+      { priority: '9', from: 'Mara', snippet: 'pricing approval?', tag: 'client', title: 'Client thread first.', body: 'The email contains a direct decision request and recent back-and-forth, so it outranks FYI updates.', bullets: ['Category: career', 'Action: answer pricing', 'Risk: client waiting'] },
+      { priority: '7', from: 'LaunchOps', snippet: 'review moved to Thursday', tag: 'schedule', title: 'Schedule shift, not a crisis.', body: 'Meza keeps the change visible but does not frame it as urgent because no response is requested.', bullets: ['Category: career', 'Action: prepare later', 'Risk: low'] },
+      { priority: '5', from: 'Recruiter', snippet: 'checking back in', tag: 'option', title: 'Opportunity, but not urgent.', body: 'The follow-up remains attached to Career so it is not lost under newsletters.', bullets: ['Category: career', 'Action: optional reply', 'Risk: time-sensitive only if interested'] },
+    ],
+  },
+  news: {
+    label: 'News',
+    count: '7 newsletters -> 1 card',
+    rank: '3 clusters',
+    headline: 'The AI newsletters agree on one thing.',
+    body: 'Three updates all point to on-device models getting cheaper, faster, and more private this week.',
+    prompts: [
+      {
+        label: 'Give me the signal',
+        title: 'One theme beat three newsletters.',
+        body: 'Meza deduplicates overlapping coverage and keeps the shared implication instead of making you read every digest.',
+        bullets: ['Theme: local AI acceleration', 'Duplicate angle: model size and cost', 'Saved for later: two long reads'],
+      },
+      {
+        label: 'What can wait?',
+        title: 'Most links can wait.',
+        body: 'Product launches and trend pieces are grouped as later reads unless they intersect your active work.',
+        bullets: ['Read now: one privacy benchmark', 'Later: market commentary', 'Quiet: promo roundup'],
+      },
+    ],
+    sources: [
+      { priority: '6', from: 'The Verge', snippet: 'on-device AI benchmark', tag: 'read', title: 'This one anchors the cluster.', body: 'It has the freshest benchmark and overlaps with your privacy interests.', bullets: ['Category: news', 'Action: read later', 'Why surfaced: relevant to Mezaam work'] },
+      { priority: '5', from: 'Lagos Tech Weekly', snippet: 'local founders using AI', tag: 'local', title: 'Local angle preserved.', body: 'Meza keeps it because it connects the global story to your geography and network.', bullets: ['Category: news', 'Action: skim', 'Why surfaced: local relevance'] },
+      { priority: '3', from: 'Python Weekly', snippet: 'tooling digest', tag: 'later', title: 'Useful but not urgent.', body: 'Kept as a later-read item because it is broad and not tied to a current thread.', bullets: ['Category: news', 'Action: later', 'Why quieted: low urgency'] },
+    ],
+  },
+  opportunities: {
+    label: 'Opportunities',
+    count: '5 matches -> 1 card',
+    rank: '3 leads',
+    headline: 'Two openings fit your current arc.',
+    body: 'A grant deadline, a Kaggle challenge, and one remote role match the career signals already in your inbox.',
+    prompts: [
+      {
+        label: 'Best match?',
+        title: 'The grant is the strongest match.',
+        body: 'It aligns with your recent AI/privacy threads and has a nearer deadline than the job lead.',
+        bullets: ['Fit: high', 'Deadline: 9 days', 'Next step: save application link'],
+      },
+      {
+        label: 'Save these',
+        title: 'Saved as a short action queue.',
+        body: 'Meza can pin the strongest leads without turning your inbox into a job board.',
+        bullets: ['Grant: save', 'Kaggle: weekend maybe', 'Remote role: review later'],
+      },
+    ],
+    sources: [
+      { priority: '8', from: 'Opportunity Desk', snippet: 'AI for public good grant', tag: 'grant', title: 'Grant lead extracted.', body: 'The deadline and eligibility survived newsletter cleanup because they match your recent work themes.', bullets: ['Category: opportunities', 'Action: save', 'Why surfaced: high fit and deadline'] },
+      { priority: '6', from: 'Kaggle', snippet: 'privacy-preserving ML challenge', tag: 'challenge', title: 'A weekend-sized option.', body: 'Interesting, but less urgent than the grant. It stays available without stealing the card.', bullets: ['Category: opportunities', 'Action: maybe', 'Why surfaced: skill match'] },
+      { priority: '5', from: 'RemoteOK', snippet: 'AI product engineer', tag: 'role', title: 'Role lead kept separate.', body: 'Meza recognizes career relevance while keeping it out of Personal and News.', bullets: ['Category: opportunities', 'Action: review', 'Why surfaced: role fit'] },
+    ],
+  },
+};
+
+if (briefingDemo) {
+  const order = ['personal', 'career', 'news', 'opportunities'];
+  let activeKey = 'personal';
+
+  const els = {
+    tabs: briefingDemo.querySelectorAll('[data-briefing-tab]'),
+    count: briefingDemo.querySelector('[data-briefing-count]'),
+    stream: briefingDemo.querySelector('[data-mail-stream]'),
+    label: briefingDemo.querySelector('[data-card-label]'),
+    rank: briefingDemo.querySelector('[data-card-rank]'),
+    headline: briefingDemo.querySelector('[data-card-headline]'),
+    body: briefingDemo.querySelector('[data-card-body]'),
+    prompts: briefingDemo.querySelector('[data-card-prompts]'),
+    position: briefingDemo.querySelector('[data-card-position]'),
+    detailTitle: briefingDemo.querySelector('[data-detail-title]'),
+    detailBody: briefingDemo.querySelector('[data-detail-body]'),
+    detailList: briefingDemo.querySelector('[data-detail-list]'),
+    card: briefingDemo.querySelector('.briefing-card'),
+  };
+
+  const setDetail = (detail) => {
+    els.detailTitle.textContent = detail.title;
+    els.detailBody.textContent = detail.body;
+    els.detailList.innerHTML = detail.bullets.map(item => `<li>${item}</li>`).join('');
+  };
+
+  const renderSources = (card) => {
+    els.stream.innerHTML = card.sources.map((source, index) => `
+      <button class="mail-source${index === 0 ? ' active' : ''}" type="button" data-source-index="${index}">
+        <span class="source-priority">${source.priority}</span>
+        <span class="source-copy">
+          <strong>${source.from}</strong>
+          <span>${source.snippet}</span>
+        </span>
+        <span class="source-tag">${source.tag}</span>
+      </button>
+    `).join('');
+    els.stream.querySelectorAll('[data-source-index]').forEach(sourceButton => {
+      sourceButton.addEventListener('click', () => {
+        els.stream.querySelectorAll('.mail-source').forEach(btn => btn.classList.remove('active'));
+        sourceButton.classList.add('active');
+        const source = card.sources[Number(sourceButton.dataset.sourceIndex)];
+        setDetail(source);
+      });
+    });
+  };
+
+  const renderPrompts = (card) => {
+    els.prompts.innerHTML = card.prompts.map((prompt, index) =>
+      `<button class="prompt-chip${index === 0 ? ' active' : ''}" type="button" data-prompt-index="${index}">${prompt.label}</button>`
+    ).join('');
+    els.prompts.querySelectorAll('[data-prompt-index]').forEach(promptButton => {
+      promptButton.addEventListener('click', () => {
+        els.prompts.querySelectorAll('.prompt-chip').forEach(btn => btn.classList.remove('active'));
+        promptButton.classList.add('active');
+        setDetail(card.prompts[Number(promptButton.dataset.promptIndex)]);
+      });
+    });
+  };
+
+  const renderCard = (key) => {
+    activeKey = key;
+    const card = briefingCards[key];
+    const index = order.indexOf(key);
+
+    els.tabs.forEach(tab => {
+      const isActive = tab.dataset.briefingTab === key;
+      tab.classList.toggle('active', isActive);
+      tab.setAttribute('aria-selected', String(isActive));
+    });
+    els.count.textContent = card.count;
+    els.label.textContent = card.label;
+    els.rank.textContent = card.rank;
+    els.headline.textContent = card.headline;
+    els.body.textContent = card.body;
+    els.position.textContent = `${index + 1} of ${order.length}`;
+    renderSources(card);
+    renderPrompts(card);
+    setDetail(card.prompts[0]);
+  };
+
+  els.tabs.forEach(tab => {
+    tab.addEventListener('click', () => renderCard(tab.dataset.briefingTab));
+  });
+
+  briefingDemo.querySelector('[data-briefing-prev]').addEventListener('click', () => {
+    const index = order.indexOf(activeKey);
+    renderCard(order[(index - 1 + order.length) % order.length]);
+  });
+  briefingDemo.querySelector('[data-briefing-next]').addEventListener('click', () => {
+    const index = order.indexOf(activeKey);
+    renderCard(order[(index + 1) % order.length]);
+  });
+
+  els.card.addEventListener('mousemove', (e) => {
+    const rect = els.card.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width - 0.5;
-    const y = (e.clientY - rect.top)  / rect.height - 0.5;
-    cardFront.style.transform = `perspective(600px) rotateY(${x * 6}deg) rotateX(${-y * 4}deg) translateY(-4px)`;
+    const y = (e.clientY - rect.top) / rect.height - 0.5;
+    els.card.style.transform = `perspective(700px) rotateY(${x * 4}deg) rotateX(${-y * 3}deg) translateY(-2px)`;
   });
-  cardFront.addEventListener('mouseleave', () => {
-    cardFront.style.transform = '';
+  els.card.addEventListener('mouseleave', () => {
+    els.card.style.transform = '';
   });
+
+  renderCard(activeKey);
 }
 
 // ── Divider Meza — blink on hover ────────────────────────────

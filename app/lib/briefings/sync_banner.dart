@@ -53,7 +53,9 @@ class SyncBanner extends StatelessWidget {
       duration: const Duration(milliseconds: 240),
       curve: Curves.easeOutCubic,
       alignment: Alignment.topCenter,
-      child: visible ? _buildVisible(context) : const SizedBox(width: double.infinity, height: 0),
+      child: visible
+          ? _buildVisible(context)
+          : const SizedBox(width: double.infinity, height: 0),
     );
   }
 
@@ -128,9 +130,9 @@ class SyncBanner extends StatelessWidget {
   String _relative(DateTime? t) {
     if (t == null) return 'never';
     final d = DateTime.now().difference(t);
-    if (d.inMinutes < 1)  return 'just now';
+    if (d.inMinutes < 1) return 'just now';
     if (d.inMinutes < 60) return '${d.inMinutes} m ago';
-    if (d.inHours < 24)   return '${d.inHours} h ago';
+    if (d.inHours < 24) return '${d.inHours} h ago';
     return '${d.inDays} d ago';
   }
 }

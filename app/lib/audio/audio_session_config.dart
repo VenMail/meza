@@ -6,6 +6,9 @@
 // Android gets `AudioFocusGainTransientMayDuck` with voiceCommunication
 // usage — ducks music, releases focus when Meza stops speaking.
 //
+// TTS should stay on the media route. Android's voiceCommunication route can
+// follow call volume / earpiece behavior and make Meza nearly inaudible.
+//
 // Web: no-op (browser controls audio policy).
 
 import 'package:audio_session/audio_session.dart';
@@ -21,18 +24,17 @@ class AudioSessionConfig {
         avAudioSessionCategoryOptions:
             AVAudioSessionCategoryOptions.allowBluetooth |
                 AVAudioSessionCategoryOptions.allowBluetoothA2dp |
-                AVAudioSessionCategoryOptions.defaultToSpeaker |
-                AVAudioSessionCategoryOptions.duckOthers,
-        avAudioSessionMode: AVAudioSessionMode.voiceChat,
+                AVAudioSessionCategoryOptions.defaultToSpeaker,
+        avAudioSessionMode: AVAudioSessionMode.spokenAudio,
         avAudioSessionRouteSharingPolicy:
             AVAudioSessionRouteSharingPolicy.defaultPolicy,
         avAudioSessionSetActiveOptions:
             AVAudioSessionSetActiveOptions.notifyOthersOnDeactivation,
         androidAudioAttributes: const AndroidAudioAttributes(
           contentType: AndroidAudioContentType.speech,
-          usage: AndroidAudioUsage.voiceCommunication,
+          usage: AndroidAudioUsage.media,
         ),
-        androidAudioFocusGainType: AndroidAudioFocusGainType.gainTransientMayDuck,
+        androidAudioFocusGainType: AndroidAudioFocusGainType.gainTransient,
         androidWillPauseWhenDucked: false,
       ));
       await session.setActive(true);

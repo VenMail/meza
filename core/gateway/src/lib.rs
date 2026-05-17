@@ -12,6 +12,7 @@ pub mod attachments;
 pub mod autonomous;
 pub mod briefings;
 pub mod calendar;
+pub mod client_log;
 pub mod digest;
 pub mod growth;
 pub mod header_decode;

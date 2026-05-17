@@ -44,14 +44,14 @@ class ContactProfile {
   String? get effectiveName => userAlias ?? displayName;
 
   Map<String, dynamic> toJson() => {
-    'person_id': personId,
-    'display_name': displayName,
-    'user_alias': userAlias,
-    'emails': jsonEncode(emailAddresses),
-    'phone_numbers': jsonEncode(phoneNumbers),
-    'created_at': createdAt.millisecondsSinceEpoch,
-    'updated_at': updatedAt.millisecondsSinceEpoch,
-  };
+        'person_id': personId,
+        'display_name': displayName,
+        'user_alias': userAlias,
+        'emails': jsonEncode(emailAddresses),
+        'phone_numbers': jsonEncode(phoneNumbers),
+        'created_at': createdAt.millisecondsSinceEpoch,
+        'updated_at': updatedAt.millisecondsSinceEpoch,
+      };
 
   factory ContactProfile.fromJson(Map<String, dynamic> j) {
     return ContactProfile(
@@ -116,10 +116,10 @@ class EmailPersonMapping {
   final String source;
 
   Map<String, dynamic> toJson() => {
-    'email_hash': emailHash,
-    'person_id': personId,
-    'source': source,
-  };
+        'email_hash': emailHash,
+        'person_id': personId,
+        'source': source,
+      };
 
   factory EmailPersonMapping.fromJson(Map<String, dynamic> j) {
     return EmailPersonMapping(
@@ -168,4 +168,3 @@ class EmailHasher {
     return hash.toString();
   }
 }
-

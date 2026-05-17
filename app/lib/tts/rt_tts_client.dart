@@ -20,6 +20,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
@@ -27,6 +28,9 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../companion/meza_speech.dart';
 import '../companion/meza_visemes.dart';
 import '../diag/voice_latency.dart';
+import 'native_pcm_player.dart'
+    if (dart.library.io) 'native_pcm_player_io.dart';
+import 'tts_pcm_cache_stub.dart' if (dart.library.io) 'tts_pcm_cache_io.dart';
 import 'web_pcm_player_stub.dart'
     if (dart.library.html) 'web_pcm_player_web.dart';
 
@@ -43,15 +47,20 @@ class RtTtsClient {
     required String gatewayBaseUrl,
     this.voice = 'sonic-english',
     this.speed = 1.0,
+    this.volume = 1.0,
+    this.outputGain = 1.35,
     this.sampleRate = 24000,
   }) : _wsUrl = _wsFromBase(gatewayBaseUrl, '/v1/tts/stream');
 
   final String voice;
   final double speed;
+  final double volume;
+  final double outputGain;
   final int sampleRate;
   final String _wsUrl;
 
   late final AudioPlayer? _player = kIsWeb ? null : AudioPlayer();
+  final NativePcmPlayer _nativePcm = NativePcmPlayer();
   WebSocketChannel? _ws;
   StreamSubscription<dynamic>? _wsSub;
   Timer? _visemeTimer;
@@ -67,15 +76,35 @@ class RtTtsClient {
     SpeechDriver? driver,
     bool faceTuckAtEnd = false,
     String? voice,
+    VoidCallback? onPlaybackStart,
   }) async {
     if (_disposed || text.trim().isEmpty) return false;
     final myGen = ++_gen;
     await _teardownSocket();
+    final requestedVoice = voice ?? this.voice;
+    final cacheKey = _cacheKey(text, requestedVoice);
+
+    final cached = await TtsPcmCache.read(cacheKey);
+    if (cached != null && cached.isNotEmpty) {
+      return _playPcmBytes(
+        cached,
+        text: text,
+        driver: driver,
+        faceTuckAtEnd: faceTuckAtEnd,
+        gen: myGen,
+        onPlaybackStart: onPlaybackStart,
+      );
+    }
 
     final pcm = BytesBuilder(copy: false);
     final visemes = <TimedViseme>[];
     final done = Completer<void>();
     String? backend;
+    final streamNative = NativePcmPlayer.isAvailable;
+    var nativeStarted = false;
+    Stopwatch? nativeStartedAt;
+    Future<void>? nativeMouth;
+    var nativeBytesWritten = 0;
 
     try {
       _ws = WebSocketChannel.connect(Uri.parse(_wsUrl));
@@ -105,7 +134,29 @@ class RtTtsClient {
         }
       } else if (data is List<int>) {
         if (pcm.isEmpty) VoiceLatencyTracker.instance.ttsFirstAudio();
-        pcm.add(data);
+        final chunk = Uint8List.fromList(data);
+        pcm.add(chunk);
+        if (streamNative) {
+          final playbackChunk =
+              outputGain <= 1 ? chunk : _applyPcmGain(chunk, outputGain);
+          if (!nativeStarted) {
+            nativeStarted = true;
+            nativeStartedAt = Stopwatch()..start();
+            onPlaybackStart?.call();
+            unawaited(_nativePcm.start(
+              sampleRate: sampleRate,
+              volume: volume,
+            ));
+            if (driver != null) {
+              nativeMouth = driver.speakText(
+                text,
+                faceTuckAtEnd: faceTuckAtEnd,
+              );
+            }
+          }
+          nativeBytesWritten += playbackChunk.length;
+          unawaited(_nativePcm.write(playbackChunk));
+        }
       }
     }, onError: (Object e) {
       debugPrint('rt_tts: ws error $e');
@@ -118,7 +169,7 @@ class RtTtsClient {
       _ws!.sink.add(jsonEncode({
         'type': 'speak',
         'text': text,
-        'voice': voice ?? this.voice,
+        'voice': requestedVoice,
         'speed': speed,
       }));
     } catch (e) {
@@ -142,7 +193,28 @@ class RtTtsClient {
       await _teardownSocket();
       return false;
     }
-    final wav = _pcmToWav(bytes, sampleRate: sampleRate);
+    unawaited(TtsPcmCache.write(cacheKey, bytes));
+    if (streamNative && nativeStarted) {
+      await _waitForNativeDrain(
+        bytesWritten: nativeBytesWritten,
+        startedAt: nativeStartedAt,
+      );
+      if (_gen == myGen && !_disposed) {
+        if (faceTuckAtEnd) driver?.cancel();
+        await nativeMouth;
+        await _nativePcm.stop();
+        VoiceLatencyTracker.instance.ttsComplete();
+      }
+      await _teardownSocket();
+      return _gen == myGen && !_disposed;
+    }
+
+    // Server TTS PCM can arrive conservatively mastered. Apply a small
+    // saturating gain before playback so "100%" in-app volume is actually
+    // audible on phone speakers without relying on Android call volume.
+    final playbackBytes =
+        outputGain <= 1 ? bytes : _applyPcmGain(bytes, outputGain);
+    final wav = _pcmToWav(playbackBytes, sampleRate: sampleRate);
 
     var played = false;
     try {
@@ -150,10 +222,17 @@ class RtTtsClient {
         _scheduleVisemes(driver, visemes, myGen);
       }
       if (kIsWeb) {
-        played = await playWebPcm16(bytes, sampleRate: sampleRate);
+        onPlaybackStart?.call();
+        played = await playWebPcm16(
+          playbackBytes,
+          sampleRate: sampleRate,
+          volume: volume,
+        );
       } else {
         await _player!.stop();
+        await _player.setVolume(volume.clamp(0.0, 1.0).toDouble());
         await _player.setAudioSource(_BytesAudioSource(wav, 'audio/wav'));
+        onPlaybackStart?.call();
         await _player.play();
         played = true;
       }
@@ -174,6 +253,59 @@ class RtTtsClient {
     return played;
   }
 
+  Future<bool> _playPcmBytes(
+    Uint8List bytes, {
+    required String text,
+    SpeechDriver? driver,
+    required bool faceTuckAtEnd,
+    required int gen,
+    VoidCallback? onPlaybackStart,
+  }) async {
+    if (_disposed || _gen != gen || bytes.isEmpty) return false;
+    final playbackBytes =
+        outputGain <= 1 ? bytes : _applyPcmGain(bytes, outputGain);
+    try {
+      Future<void>? mouth;
+      if (driver != null) {
+        mouth = driver.speakText(text, faceTuckAtEnd: faceTuckAtEnd);
+      }
+      if (NativePcmPlayer.isAvailable) {
+        await _nativePcm.start(sampleRate: sampleRate, volume: volume);
+        onPlaybackStart?.call();
+        await _nativePcm.write(playbackBytes);
+        await _waitForNativeDrain(
+          bytesWritten: playbackBytes.length,
+          startedAt: Stopwatch()..start(),
+        );
+        await _nativePcm.stop();
+      } else if (kIsWeb) {
+        onPlaybackStart?.call();
+        await playWebPcm16(
+          playbackBytes,
+          sampleRate: sampleRate,
+          volume: volume,
+        );
+      } else {
+        await _player!.stop();
+        await _player.setVolume(volume.clamp(0.0, 1.0).toDouble());
+        await _player.setAudioSource(
+          _BytesAudioSource(
+            _pcmToWav(playbackBytes, sampleRate: sampleRate),
+            'audio/wav',
+          ),
+        );
+        onPlaybackStart?.call();
+        await _player.play();
+      }
+      await mouth;
+      VoiceLatencyTracker.instance.ttsComplete();
+      return true;
+    } catch (e) {
+      debugPrint('rt_tts: cached play error $e');
+      return false;
+    }
+  }
+
   Future<void> stop() async {
     _gen++;
     _visemeTimer?.cancel();
@@ -186,6 +318,7 @@ class RtTtsClient {
       if (kIsWeb) {
         await stopWebPcm16();
       } else {
+        await _nativePcm.stop();
         await _player!.stop();
       }
     } catch (_) {}
@@ -198,6 +331,7 @@ class RtTtsClient {
       if (kIsWeb) {
         await stopWebPcm16();
       } else {
+        await _nativePcm.stop();
         await _player!.dispose();
       }
     } catch (_) {}
@@ -237,6 +371,24 @@ class RtTtsClient {
       await _ws?.sink.close();
     } catch (_) {}
     _ws = null;
+  }
+
+  Future<void> _waitForNativeDrain({
+    required int bytesWritten,
+    required Stopwatch? startedAt,
+  }) async {
+    final totalMs = ((bytesWritten / 2) / sampleRate * 1000).round();
+    final elapsed = startedAt?.elapsedMilliseconds ?? 0;
+    final remaining = totalMs - elapsed + 160;
+    if (remaining > 0) {
+      await Future<void>.delayed(Duration(milliseconds: remaining));
+    }
+  }
+
+  String _cacheKey(String text, String voice) {
+    final normalizedText = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final raw = '$voice|$speed|$sampleRate|$normalizedText';
+    return sha256.convert(utf8.encode(raw)).toString();
   }
 
   static Map<String, dynamic>? _safeJson(String s) {
@@ -302,6 +454,19 @@ class RtTtsClient {
     u32le(dataLen);
     b.add(pcm);
     return b.toBytes();
+  }
+
+  static Uint8List _applyPcmGain(Uint8List pcm, double gain) {
+    final out = Uint8List(pcm.length);
+    for (var i = 0; i + 1 < pcm.length; i += 2) {
+      var sample = pcm[i] | (pcm[i + 1] << 8);
+      if (sample & 0x8000 != 0) sample -= 0x10000;
+      final boosted = (sample * gain).round().clamp(-32768, 32767);
+      final encoded = boosted < 0 ? boosted + 0x10000 : boosted;
+      out[i] = encoded & 0xff;
+      out[i + 1] = (encoded >> 8) & 0xff;
+    }
+    return out;
   }
 
   static String _wsFromBase(String base, String path) {

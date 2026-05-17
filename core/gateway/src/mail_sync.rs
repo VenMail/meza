@@ -15,6 +15,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    env,
     sync::Arc,
     time::Duration,
 };
@@ -36,6 +37,7 @@ use tokio::sync::{oneshot, Mutex};
 
 const SYNC_INTERVAL_SECS: u64 = 300; // 5 minutes
 const LIST_MAX: usize = 150;
+const GMAIL_BASELINE_MIN_MESSAGES: i64 = 50;
 const TOKEN_REFRESH_WINDOW_SECS: i64 = 600;
 
 #[derive(Clone)]
@@ -160,6 +162,18 @@ fn provider_capabilities_json(provider: &str) -> String {
             "calendar": false,
             "tasks": true
         }),
+        "venmail" => serde_json::json!({
+            "read": true,
+            "send_reply": false,
+            "send_reply_all": false,
+            "archive": false,
+            "mark_read": false,
+            "forward_to_contact": false,
+            "snooze": false,
+            "unsubscribe": false,
+            "calendar": false,
+            "tasks": true
+        }),
         other => serde_json::json!({
             "read": false,
             "unsupported_provider": other
@@ -196,6 +210,7 @@ pub async fn handle_account_add(
             access_expires_unix = excluded.access_expires_unix,
             scope               = excluded.scope,
             enabled             = 1,
+            last_error          = NULL,
             provider_capabilities_json = excluded.provider_capabilities_json,
             updated_at_unix     = excluded.updated_at_unix",
     )
@@ -338,6 +353,56 @@ pub async fn handle_account_revoke(
     }))
 }
 
+/// Remove all tenant-local mail/sync artifacts for a forget-everything
+/// request. This is broader than account revoke: it also clears generated
+/// docs, action plans, semantic indexes, and briefing cursors derived from
+/// the mailbox so a deleted account cannot resurface old cached context.
+pub async fn hard_delete_user_mail_data(
+    store: &Store,
+    user_id: &str,
+) -> Result<u64, MailSyncError> {
+    let tenant = store.tenant(user_id).await?;
+    let mut tx = tenant
+        .pool
+        .begin()
+        .await
+        .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
+    let mut deleted = 0_u64;
+
+    for table in [
+        "proactive_suggestion",
+        "mail_memory_map",
+        "semantic_embedding",
+        "semantic_document",
+        "action_plan",
+        "planner_run",
+        "mail_task",
+        "autonomous_action_log",
+        "outbound_queue",
+        "sync_cursor",
+        "mail_account",
+        "cached_doc",
+        "briefing_visit_cursor",
+        "briefed_item",
+        "opportunity_user_state",
+        "skill_schedule",
+        "skill_job",
+        "message_envelope",
+    ] {
+        let sql = format!("DELETE FROM {table}");
+        deleted += sqlx::query(&sql)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| MailSyncError::Upstream(e.to_string()))?
+            .rows_affected();
+    }
+
+    tx.commit()
+        .await
+        .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
+    Ok(deleted)
+}
+
 fn account_id_for(provider: &str, email: &str) -> String {
     // Deterministic-but-opaque id from provider+email.
     use sha2::{Digest, Sha256};
@@ -403,6 +468,7 @@ pub async fn handle_account_add_imap(
           ON CONFLICT(provider, email) DO UPDATE SET
             refresh_token   = excluded.refresh_token,
             enabled         = 1,
+            last_error      = NULL,
             provider_capabilities_json = excluded.provider_capabilities_json,
             updated_at_unix = excluded.updated_at_unix",
     )
@@ -2374,12 +2440,21 @@ async fn sync_once(
         let result = match provider.as_str() {
             "gmail" => sync_account(state, &tenant.pool, &account_id).await,
             "imap" => sync_account_imap(&tenant.pool, &account_id, &rt).await,
+            "venmail" => sync_account_venmail(state, &tenant.pool, &account_id, &rt).await,
             other => Err(MailSyncError::Invalid(format!(
                 "unsupported provider {other}"
             ))),
         };
         match result {
             Ok(written) => {
+                sqlx::query(
+                    "UPDATE mail_account SET last_error = NULL, updated_at_unix = ? WHERE id = ?",
+                )
+                .bind(now_unix())
+                .bind(&account_id)
+                .execute(&tenant.pool)
+                .await
+                .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
                 report.accounts_synced += 1;
                 report.envelopes_written += written;
             }
@@ -2524,6 +2599,257 @@ async fn sync_account_imap(
     Ok(written)
 }
 
+#[derive(Debug, Default, Deserialize)]
+struct VenmailParty {
+    #[serde(default)]
+    domain: String,
+    #[serde(default)]
+    email: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct VenmailThreadStub {
+    id: String,
+    #[serde(default)]
+    subject: String,
+    #[serde(default)]
+    from: VenmailParty,
+    #[serde(default)]
+    latest_at: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct VenmailThreadList {
+    #[serde(default)]
+    data: Vec<VenmailThreadStub>,
+    #[serde(default)]
+    next_cursor: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct VenmailThreadMessage {
+    #[serde(default)]
+    from: VenmailParty,
+    #[serde(default)]
+    plain_body: String,
+    #[serde(default)]
+    received_at: i64,
+}
+
+#[derive(Debug, Deserialize)]
+struct VenmailThread {
+    id: String,
+    #[serde(default)]
+    subject: String,
+    #[serde(default)]
+    latest_at: i64,
+    #[serde(default)]
+    messages: Vec<VenmailThreadMessage>,
+}
+
+async fn sync_account_venmail(
+    state: &MailSyncState,
+    pool: &sqlx::SqlitePool,
+    account_id: &str,
+    bearer_token: &str,
+) -> Result<usize, MailSyncError> {
+    if bearer_token.trim().is_empty() {
+        return Err(MailSyncError::Invalid(
+            "venmail: bearer token is required".into(),
+        ));
+    }
+
+    let base = venmail_agent_base_url();
+    let mut next_seq = current_watermark(pool, account_id).await? + 1;
+    let mut written = 0usize;
+
+    for folder in ["inbox", "sent"] {
+        let mut cursor = String::new();
+        let mut processed = 0usize;
+        while processed < 200 {
+            let page =
+                fetch_venmail_thread_list(state, &base, bearer_token, folder, &cursor).await?;
+            if page.data.is_empty() {
+                break;
+            }
+
+            for stub in page.data {
+                if processed >= 200 {
+                    break;
+                }
+                processed += 1;
+                let thread = fetch_venmail_thread(state, &base, bearer_token, &stub.id).await?;
+                let latest_at = thread.latest_at.max(stub.latest_at);
+                let id = format!("venmail:{account_id}:{}:{latest_at}", thread.id);
+                let existing: Option<(i64,)> =
+                    sqlx::query_as("SELECT server_seq FROM message_envelope WHERE id = ?")
+                        .bind(&id)
+                        .fetch_optional(pool)
+                        .await
+                        .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
+                if existing.is_some() {
+                    continue;
+                }
+
+                let env = venmail_thread_to_envelope(account_id, folder, &stub, &thread, &id);
+                let seq = next_seq;
+                next_seq += 1;
+                insert_envelope(pool, &env, seq).await?;
+                written += 1;
+            }
+
+            if page.next_cursor.is_empty() {
+                break;
+            }
+            cursor = page.next_cursor;
+        }
+    }
+
+    sqlx::query(
+        r"INSERT INTO sync_cursor
+            (account_id, entity, last_server_seq, last_pulled_unix, failure_streak, last_error)
+          VALUES (?, 'mail', ?, ?, 0, NULL)
+          ON CONFLICT(account_id, entity) DO UPDATE SET
+            last_server_seq  = excluded.last_server_seq,
+            last_pulled_unix = excluded.last_pulled_unix,
+            failure_streak   = 0,
+            last_error       = NULL",
+    )
+    .bind(account_id)
+    .bind(next_seq - 1)
+    .bind(now_unix())
+    .execute(pool)
+    .await
+    .map_err(|e| MailSyncError::Upstream(e.to_string()))?;
+
+    Ok(written)
+}
+
+fn venmail_agent_base_url() -> String {
+    env::var("VENMAIL_AGENT_API_URL")
+        .unwrap_or_else(|_| "https://api.venmail.io/v1".to_owned())
+        .trim_end_matches('/')
+        .to_owned()
+}
+
+async fn fetch_venmail_thread_list(
+    state: &MailSyncState,
+    base: &str,
+    bearer_token: &str,
+    folder: &str,
+    cursor: &str,
+) -> Result<VenmailThreadList, MailSyncError> {
+    let mut req = state
+        .http
+        .get(format!("{base}/agent/threads"))
+        .bearer_auth(bearer_token)
+        .query(&[("folder", folder), ("limit", "50")]);
+    if !cursor.is_empty() {
+        req = req.query(&[("cursor", cursor)]);
+    }
+    req.send()
+        .await
+        .map_err(|e| MailSyncError::Upstream(format!("venmail list: {e}")))?
+        .error_for_status()
+        .map_err(|e| MailSyncError::Upstream(format!("venmail list: {e}")))?
+        .json::<VenmailThreadList>()
+        .await
+        .map_err(|e| MailSyncError::Upstream(format!("venmail list parse: {e}")))
+}
+
+async fn fetch_venmail_thread(
+    state: &MailSyncState,
+    base: &str,
+    bearer_token: &str,
+    thread_id: &str,
+) -> Result<VenmailThread, MailSyncError> {
+    state
+        .http
+        .get(format!("{base}/agent/threads/{thread_id}"))
+        .bearer_auth(bearer_token)
+        .send()
+        .await
+        .map_err(|e| MailSyncError::Upstream(format!("venmail thread: {e}")))?
+        .error_for_status()
+        .map_err(|e| MailSyncError::Upstream(format!("venmail thread: {e}")))?
+        .json::<VenmailThread>()
+        .await
+        .map_err(|e| MailSyncError::Upstream(format!("venmail thread parse: {e}")))
+}
+
+fn venmail_thread_to_envelope(
+    account_id: &str,
+    folder: &str,
+    stub: &VenmailThreadStub,
+    thread: &VenmailThread,
+    id: &str,
+) -> ParsedEnvelope {
+    let is_outbound = folder == "sent";
+    let latest = thread.messages.iter().max_by_key(|m| m.received_at);
+    let from = latest.map(|m| &m.from).unwrap_or(&stub.from);
+    let from_domain = if !from.domain.trim().is_empty() {
+        from.domain.trim().to_ascii_lowercase()
+    } else {
+        from.email
+            .split('@')
+            .nth(1)
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    };
+    let from_address = if !from.email.trim().is_empty() {
+        from.email.trim().to_owned()
+    } else if !from_domain.is_empty() {
+        format!("unknown@{from_domain}")
+    } else {
+        "unknown@venmail.local".to_owned()
+    };
+    let body_preview = latest
+        .map(|m| m.plain_body.as_str())
+        .unwrap_or_default()
+        .chars()
+        .take(500)
+        .collect::<String>();
+    let sent_at_unix = latest
+        .map(|m| m.received_at)
+        .unwrap_or(thread.latest_at)
+        .max(stub.latest_at)
+        .max(0);
+
+    ParsedEnvelope {
+        id: id.to_owned(),
+        account_id: account_id.to_owned(),
+        thread_id: format!("venmail:{account_id}:{}", thread.id),
+        message_uid: thread.id.clone(),
+        rfc5322_message_id: None,
+        subject: if thread.subject.is_empty() {
+            stub.subject.clone()
+        } else {
+            thread.subject.clone()
+        },
+        body_preview,
+        from_address,
+        from_domain,
+        is_outbound,
+        unread: !is_outbound,
+        has_attachments: false,
+        sent_at_unix,
+        received_at_unix: sent_at_unix,
+        in_reply_to: None,
+        references_chain: None,
+        origin_ip: None,
+        origin_country: None,
+        origin_city: None,
+        origin_relay: None,
+        is_bulk: false,
+        list_id: None,
+        unsubscribe_url: None,
+        auth_dkim: 0,
+        auth_spf: 0,
+        auth_dmarc: 0,
+        auto_submitted: false,
+    }
+}
+
 async fn sync_account(
     state: &MailSyncState,
     pool: &sqlx::SqlitePool,
@@ -2535,7 +2861,21 @@ async fn sync_account(
     maybe_renew_gmail_watch(state, pool, account_id, &token).await?;
 
     if let Some(written) = sync_account_history(state, pool, account_id, &token).await? {
-        return Ok(written);
+        let cached = count_account_messages(pool, account_id).await?;
+        // Gmail watch creation gives us a fresh history id, but it does not
+        // backfill the mailbox. If we returned here with an empty/skinny
+        // cache, new accounts would show "0 needs me" until a future message
+        // arrives. Keep the incremental path for healthy caches; otherwise
+        // fall through into the bounded baseline poll below.
+        if cached >= GMAIL_BASELINE_MIN_MESSAGES {
+            return Ok(written);
+        }
+        tracing::info!(
+            account_id,
+            cached,
+            written,
+            "gmail sync: history cache below baseline; running recent poll"
+        );
     }
 
     // Adaptive newer_than window: how many days since the last successful
@@ -2554,7 +2894,7 @@ async fn sync_account(
     let days_since = if last_pulled > 0 {
         ((now - last_pulled) / 86_400).max(0)
     } else {
-        30
+        365
     };
     let window_days = (days_since + 7).clamp(7, 365);
     let q = format!("newer_than:{window_days}d");
@@ -2589,6 +2929,17 @@ async fn sync_account(
     let written = fetch_and_insert_gmail_messages(state, pool, account_id, &token, &ids).await?;
     advance_sync_cursor(pool, account_id).await?;
     Ok(written)
+}
+
+async fn count_account_messages(
+    pool: &sqlx::SqlitePool,
+    account_id: &str,
+) -> Result<i64, MailSyncError> {
+    sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM message_envelope WHERE account_id = ?")
+        .bind(account_id)
+        .fetch_one(pool)
+        .await
+        .map_err(|e| MailSyncError::Upstream(e.to_string()))
 }
 
 async fn maybe_renew_gmail_watch(
@@ -3333,8 +3684,12 @@ pub async fn handle_message_get(
                  e.auth_dkim, e.auth_spf, e.auth_dmarc, e.is_bulk,
                  e.list_id, e.unsubscribe_url
           FROM message_envelope e
-          WHERE e.id = ?",
+          WHERE e.id = ? OR e.message_uid = ?
+          ORDER BY CASE WHEN e.id = ? THEN 0 ELSE 1 END
+          LIMIT 1",
     )
+    .bind(&message_id)
+    .bind(&message_id)
     .bind(&message_id)
     .fetch_optional(&tenant.pool)
     .await

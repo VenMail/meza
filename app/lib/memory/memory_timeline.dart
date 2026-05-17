@@ -92,7 +92,9 @@ class _TimelineEntry extends StatelessWidget {
                   spacing: 8,
                   children: [
                     if (memory.personHandle != null)
-                      _Chip(label: memory.personHandle!, color: MezaColors.accentEmber),
+                      _Chip(
+                          label: memory.personHandle!,
+                          color: MezaColors.accentEmber),
                     for (final l in memory.labels)
                       _Chip(label: l, color: MezaColors.inkMuted),
                   ],

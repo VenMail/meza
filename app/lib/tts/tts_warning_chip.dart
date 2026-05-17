@@ -29,12 +29,13 @@ class TtsWarningChip extends ConsumerWidget {
         }
         return Tooltip(
           message: 'Voice unavailable on this device — '
-                   'Meza will stay quiet for now',
+              'Meza will stay quiet for now',
           triggerMode: TooltipTriggerMode.tap,
           preferBelow: true,
           child: Container(
             padding: const EdgeInsets.symmetric(
-              horizontal: 10, vertical: 6,
+              horizontal: 10,
+              vertical: 6,
             ),
             decoration: BoxDecoration(
               color: MezaColors.surfaceOverlay,

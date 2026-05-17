@@ -114,6 +114,7 @@ class GatewayClient {
   Future<PersonalityDoc?> buildPersonality({
     required String userId,
     required String accessToken,
+    List<Map<String, dynamic>> emails = const [],
   }) async {
     try {
       return await _post(
@@ -121,6 +122,7 @@ class GatewayClient {
           <String, dynamic>{
             'user_id': userId,
             'access_token': accessToken,
+            if (emails.isNotEmpty) 'emails': emails,
           },
           (j) => PersonalityDoc.fromJson(
               (j['personality'] as Map).cast<String, dynamic>()));
@@ -137,6 +139,7 @@ class GatewayClient {
     required String accessToken,
     String? personalityMd,
     int? briefingCardCap,
+    List<Map<String, dynamic>> emails = const [],
   }) async {
     try {
       return await _post(
@@ -147,6 +150,7 @@ class GatewayClient {
             if (personalityMd != null && personalityMd.isNotEmpty)
               'personality_md': personalityMd,
             if (briefingCardCap != null) 'briefing_card_cap': briefingCardCap,
+            if (emails.isNotEmpty) 'emails': emails,
           },
           (j) => BriefingSet.fromJson(
               (j['briefing'] as Map).cast<String, dynamic>()));
@@ -220,25 +224,63 @@ class GatewayClient {
     required String refreshToken,
     String? accessToken,
     int? accessExpiresUnix,
+    String provider = 'gmail',
     String scope = '',
   }) async {
     try {
-      return await _post(
-          '/v1/mail/accounts/add',
-          <String, dynamic>{
-            'user_id': userId,
-            'email': email,
-            'refresh_token': refreshToken,
-            if (accessToken != null) 'access_token': accessToken,
-            if (accessExpiresUnix != null)
-              'access_expires_unix': accessExpiresUnix,
-            'provider': 'gmail',
-            'scope': scope,
-          },
-          (j) => j);
+      return await mailAccountAddRequired(
+        userId: userId,
+        email: email,
+        refreshToken: refreshToken,
+        accessToken: accessToken,
+        accessExpiresUnix: accessExpiresUnix,
+        provider: provider,
+        scope: scope,
+      );
     } catch (_) {
       return null;
     }
+  }
+
+  Future<Map<String, dynamic>> mailAccountAddRequired({
+    required String userId,
+    required String email,
+    required String refreshToken,
+    String? accessToken,
+    int? accessExpiresUnix,
+    String provider = 'gmail',
+    String scope = '',
+  }) {
+    return _post(
+        '/v1/mail/accounts/add',
+        <String, dynamic>{
+          'user_id': userId,
+          'email': email,
+          'refresh_token': refreshToken,
+          if (accessToken != null) 'access_token': accessToken,
+          if (accessExpiresUnix != null)
+            'access_expires_unix': accessExpiresUnix,
+          'provider': provider,
+          'scope': scope,
+        },
+        (j) => j);
+  }
+
+  /// Register a Venmail Agent token with the gateway mail syncer. The token is
+  /// stored server-side as the provider credential, then `/v1/mail/sync/run`
+  /// pulls Venmail threads into the same delta cache as Gmail/IMAP.
+  Future<Map<String, dynamic>?> mailAccountAddVenmail({
+    required String userId,
+    required String email,
+    required String token,
+  }) {
+    return mailAccountAdd(
+      userId: userId,
+      email: email,
+      refreshToken: token,
+      provider: 'venmail',
+      scope: 'inbox:read thread:read',
+    );
   }
 
   /// Disable provider sync and remove server-held provider credentials.
@@ -261,14 +303,41 @@ class GatewayClient {
   /// registering a new account so the inbox hydrates fast).
   Future<Map<String, dynamic>?> mailSyncRun({required String userId}) async {
     try {
-      return await _post(
-          '/v1/mail/sync/run',
+      return await mailSyncRunRequired(userId: userId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> mailSyncRunRequired({
+    required String userId,
+  }) {
+    return _post(
+        '/v1/mail/sync/run',
+        <String, dynamic>{
+          'user_id': userId,
+        },
+        (j) => j);
+  }
+
+  Future<void> clientLog({
+    required String userId,
+    required String event,
+    required String message,
+    Map<String, dynamic> fields = const {},
+  }) async {
+    try {
+      await _post(
+          '/v1/client/log',
           <String, dynamic>{
             'user_id': userId,
+            'event': event,
+            'message': message,
+            'fields': fields,
           },
           (j) => j);
     } catch (_) {
-      return null;
+      // Diagnostics must never break the user flow.
     }
   }
 

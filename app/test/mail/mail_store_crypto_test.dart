@@ -7,6 +7,56 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
+  test('multi-word encrypted search tolerates one missing project term',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('mezaam-search-test-');
+    final store = await MailStore.open(overridePath: dir.path);
+    addTearDown(() async {
+      await store.close();
+      await dir.delete(recursive: true);
+    });
+
+    await store.upsertAccount(MailAccount(
+      id: 'account-1',
+      email: 'user@example.com',
+      label: 'Gmail',
+      provider: 'gmail',
+    ));
+    await store.upsertMessage(MessageEnvelope(
+      id: 'm1',
+      accountId: 'account-1',
+      threadId: 't1',
+      messageUid: 'gmail-m1',
+      subject: 'Cloudspace Reality Inc proposal',
+      bodyPreview: 'Statement of work attached.',
+      fromAddress: 'ada@example.com',
+      fromDomain: 'example.com',
+      isOutbound: false,
+      unread: true,
+      hasAttachments: false,
+      sentAtMs: 2000,
+      serverSeq: 1,
+    ));
+    await store.upsertMessage(MessageEnvelope(
+      id: 'm2',
+      accountId: 'account-1',
+      threadId: 't2',
+      messageUid: 'gmail-m2',
+      subject: 'Cloudspace login alert',
+      bodyPreview: 'A device signed in.',
+      fromAddress: 'alerts@example.com',
+      fromDomain: 'example.com',
+      isOutbound: false,
+      unread: true,
+      hasAttachments: false,
+      sentAtMs: 1000,
+      serverSeq: 2,
+    ));
+
+    final results = await store.search('Cement Cloudspace Reality Inc');
+    expect(results.map((m) => m.id), ['m1']);
+  });
+
   test('mail cache encrypts raw rows while preserving reads and search',
       () async {
     final dir = await Directory.systemTemp.createTemp('mezaam-crypto-test-');
@@ -88,6 +138,9 @@ void main() {
     final outbound = (await raw.query('outbound_queue')).single;
     final attachment = (await raw.query('attachments')).single;
     final factRow = (await raw.query('relationship_facts')).single;
+    final classification = (await raw.query('mail_classifications')).single;
+    final senderIdentity = (await raw.query('sender_identities')).single;
+    final threadState = (await raw.query('thread_states')).single;
 
     expect(message['subject'], isNot('Roadmap'));
     expect(message['body_preview'], isNot('Can you review?'));
@@ -97,6 +150,9 @@ void main() {
     expect(outbound['payload'], isNot(contains('Q2 date')));
     expect(attachment['filename'], isNot('roadmap.pdf'));
     expect(factRow['value'], isNot('Prefers concise project updates.'));
+    expect(classification['evidence_json'], isNot(contains('review')));
+    expect(senderIdentity['email'], isNot('ada@example.com'));
+    expect(threadState['evidence_json'], isNot(contains('review')));
     for (final value in [
       message['subject'],
       message['body_preview'],
@@ -108,6 +164,13 @@ void main() {
       factRow['label'],
       factRow['value'],
       factRow['source'],
+      classification['reason_codes_json'],
+      classification['evidence_json'],
+      classification['citations_json'],
+      senderIdentity['email'],
+      senderIdentity['display_name'],
+      senderIdentity['reason_codes_json'],
+      threadState['evidence_json'],
     ]) {
       expect(value, isA<String>());
       expect(value as String, startsWith('enc:v1:'));

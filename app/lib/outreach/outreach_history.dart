@@ -89,8 +89,8 @@ class _HistoryTile extends StatelessWidget {
                     ),
                   ),
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
                       color: color.withValues(alpha: 0.15),
                       borderRadius: BorderRadius.circular(8),
@@ -111,7 +111,8 @@ class _HistoryTile extends StatelessWidget {
                   color: MezaColors.inkMuted,
                 ),
               ),
-              if (draft.status == DraftStatus.failed && draft.error != null) ...[
+              if (draft.status == DraftStatus.failed &&
+                  draft.error != null) ...[
                 const SizedBox(height: 6),
                 Text(
                   'it didn\'t go through — we can try again when you\'re ready.',

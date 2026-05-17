@@ -143,9 +143,7 @@ class ContactSyncService {
     String? fallback,
   }) async {
     final profile = await _mailStore.getContactProfile(personId);
-    return profile?.effectiveName ??
-        fallback ??
-        'Unknown';
+    return profile?.effectiveName ?? fallback ?? 'Unknown';
   }
 
   /// Get full contact profile for a person ID.

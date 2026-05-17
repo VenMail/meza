@@ -3,7 +3,7 @@
 import 'dart:async';
 import 'dart:html' as html;
 
-Future<bool> speakWithBrowserVoice(String text) async {
+Future<bool> speakWithBrowserVoice(String text, {double volume = 1.0}) async {
   final trimmed = text.trim();
   if (trimmed.isEmpty) return false;
 
@@ -17,7 +17,7 @@ Future<bool> speakWithBrowserVoice(String text) async {
       ..lang = 'en-US'
       ..rate = 0.98
       ..pitch = 1.0
-      ..volume = 1.0;
+      ..volume = volume.clamp(0.0, 1.0).toDouble();
 
     utterance.onEnd.listen((_) {
       if (!completer.isCompleted) completer.complete(true);

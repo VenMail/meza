@@ -5,8 +5,7 @@ import 'package:mezaam/app/failure_banner.dart';
 Widget _host(Widget child) => MaterialApp(home: Scaffold(body: child));
 
 void main() {
-  testWidgets('offline kind renders warm copy, no error codes',
-      (tester) async {
+  testWidgets('offline kind renders warm copy, no error codes', (tester) async {
     await tester.pumpWidget(_host(FailureBanner(
       kind: FailureBannerKind.offline,
       onDismiss: () {},

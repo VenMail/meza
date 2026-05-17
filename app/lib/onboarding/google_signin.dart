@@ -8,8 +8,9 @@
 //      `client_id` baked in.
 //   3. [flutter_web_auth_2] opens the URL in a platform sign-in
 //      session (SFAuthenticationSession on iOS / Chrome Custom Tabs
-//      on Android) and waits for the `mezaam://oauth-callback` deep
-//      link to return.
+//      on Android). Mobile races the `mezaam://oauth-callback` deep
+//      link against a gateway poll keyed by OAuth state, because some
+//      browsers render the callback page but never dispatch the app link.
 //   4. Client extracts `code` from the redirect URL.
 //   5. `POST /v1/oauth/google/exchange {code, code_verifier}` → the
 //      gateway finishes the exchange using Venmail's `client_secret`
@@ -49,6 +50,56 @@ import 'onboarding_flow.dart';
 /// and the gateway's registered redirect URI's path.
 const _kCallbackScheme = 'mezaam';
 const _kCallbackHost = 'oauth-callback';
+
+class _OAuthCallback {
+  const _OAuthCallback({
+    this.code,
+    this.error,
+    this.errorDescription,
+    this.state,
+  })  : cancelled = false,
+        timedOut = false;
+
+  const _OAuthCallback.cancelled(String reason)
+      : code = null,
+        error = reason,
+        errorDescription = null,
+        state = null,
+        cancelled = true,
+        timedOut = false;
+
+  const _OAuthCallback.timedOut()
+      : code = null,
+        error = null,
+        errorDescription = null,
+        state = null,
+        cancelled = false,
+        timedOut = true;
+
+  final String? code;
+  final String? error;
+  final String? errorDescription;
+  final String? state;
+  final bool cancelled;
+  final bool timedOut;
+
+  static _OAuthCallback fromRedirectUrl(String redirectUrl) {
+    final uri = Uri.parse(redirectUrl);
+    if (uri.host != _kCallbackHost) {
+      return _OAuthCallback(
+        error: 'unexpected_redirect',
+        errorDescription: 'Unexpected redirect: ${uri.host}',
+        state: uri.queryParameters['state'],
+      );
+    }
+    return _OAuthCallback(
+      code: uri.queryParameters['code'],
+      error: uri.queryParameters['error'],
+      errorDescription: uri.queryParameters['error_description'],
+      state: uri.queryParameters['state'],
+    );
+  }
+}
 
 class GoogleSignInService {
   GoogleSignInService({
@@ -97,34 +148,34 @@ class GoogleSignInService {
           );
         }
       } else {
-        // Mobile / desktop: platform auth session.
-        final redirectUrl = await FlutterWebAuth2.authenticate(
-          url: handle.authorizationUrl,
-          callbackUrlScheme: _kCallbackScheme,
-          options: const FlutterWebAuth2Options(
-            timeout: 300,
-            preferEphemeral: true,
-          ),
+        // Mobile / desktop: race the OS deep link with the gateway poll.
+        // Some Android browser flows reach the callback page but never dispatch
+        // `mezaam://oauth-callback` back to Flutter; polling by state lets the
+        // app finish sign-in after the user closes that browser tab.
+        final callback = await _obtainMobileCallback(
+          authorizationUrl: handle.authorizationUrl,
+          state: state,
         );
-        final uri = Uri.parse(redirectUrl);
-        if (uri.host != _kCallbackHost) {
-          return MailConnectResult.failure(
-            'Unexpected redirect: ${uri.host}. If this keeps happening, '
-            'check the Google Cloud console redirect URI.',
+        if (callback.cancelled) {
+          return const MailConnectResult.failure('Sign-in cancelled.');
+        }
+        if (callback.timedOut) {
+          return const MailConnectResult.failure(
+            'The sign-in window timed out. Try again.',
           );
         }
-        if (uri.queryParameters['state'] != state) {
+        if (callback.state != null && callback.state != state) {
           return const MailConnectResult.failure(
             'Sign-in response did not match this device session. Try again.',
           );
         }
-        final err = uri.queryParameters['error'];
+        final err = callback.error;
         if (err != null) {
           return MailConnectResult.failure(
-            _explainGoogleError(err, uri.queryParameters['error_description']),
+            _explainGoogleError(err, callback.errorDescription),
           );
         }
-        code = uri.queryParameters['code'] ?? '';
+        code = callback.code ?? '';
         if (code.isEmpty) {
           return const MailConnectResult.failure(
             'Google returned no authorization code.',
@@ -163,6 +214,76 @@ class GoogleSignInService {
       }
       return MailConnectResult.failure(_humanise(s));
     }
+  }
+
+  Future<_OAuthCallback> _obtainMobileCallback({
+    required String authorizationUrl,
+    required String state,
+  }) async {
+    var stopPolling = false;
+    final browserFuture = FlutterWebAuth2.authenticate(
+      url: authorizationUrl,
+      callbackUrlScheme: _kCallbackScheme,
+      options: const FlutterWebAuth2Options(
+        timeout: 300,
+        preferEphemeral: true,
+      ),
+    ).then(_OAuthCallback.fromRedirectUrl).catchError((Object e) {
+      return _OAuthCallback.cancelled(e.toString());
+    });
+
+    final pollFuture = _pollGatewayCallback(state, () => stopPolling);
+    final first = await Future.any<_OAuthCallback>([
+      browserFuture,
+      pollFuture,
+    ]);
+
+    if (!first.cancelled) {
+      stopPolling = true;
+      return first;
+    }
+
+    // Closing the browser often reports as cancellation even though Google
+    // already redirected to the gateway. Give the server rendezvous a short
+    // chance to surface the code before telling the user it was cancelled.
+    try {
+      final polled = await pollFuture.timeout(const Duration(seconds: 10));
+      stopPolling = true;
+      if (!polled.timedOut) return polled;
+    } on TimeoutException {
+      stopPolling = true;
+      // Fall through to the original browser cancellation.
+    }
+    return first;
+  }
+
+  Future<_OAuthCallback> _pollGatewayCallback(
+    String state,
+    bool Function() shouldStop,
+  ) async {
+    final deadline = DateTime.now().add(const Duration(minutes: 5));
+    while (DateTime.now().isBefore(deadline) && !shouldStop()) {
+      try {
+        final poll = await oauthClient.pollCallback(state: state);
+        if (poll.isReady) {
+          return _OAuthCallback(
+            code: poll.code,
+            state: poll.state.isEmpty ? state : poll.state,
+          );
+        }
+        if (poll.isError) {
+          return _OAuthCallback(
+            error: poll.error ?? 'oauth_error',
+            errorDescription: poll.errorDescription,
+            state: poll.state.isEmpty ? state : poll.state,
+          );
+        }
+      } catch (e) {
+        debugPrint('google oauth callback poll failed: $e');
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
+    return const _OAuthCallback.timedOut();
   }
 
   /// Read the stored access token (after a successful sign-in).

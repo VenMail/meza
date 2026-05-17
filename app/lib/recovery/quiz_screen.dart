@@ -80,7 +80,8 @@ class _QuizScreenState extends State<QuizScreen> {
       _current += 1;
     });
     if (_current >= widget.questions.length) {
-      final passed = _outcomes.values.where((v) => v).length >= widget.passThreshold;
+      final passed =
+          _outcomes.values.where((v) => v).length >= widget.passThreshold;
       widget.onComplete(Map<String, bool>.from(_outcomes), passed);
     }
   }
@@ -101,7 +102,8 @@ class _QuizScreenState extends State<QuizScreen> {
   @override
   Widget build(BuildContext context) {
     if (_current >= widget.questions.length) {
-      final passed = _outcomes.values.where((v) => v).length >= widget.passThreshold;
+      final passed =
+          _outcomes.values.where((v) => v).length >= widget.passThreshold;
       return _ResultView(passed: passed);
     }
     final q = widget.questions[_current];
@@ -137,10 +139,7 @@ class _QuizScreenState extends State<QuizScreen> {
               ),
             ),
             const SizedBox(height: 24),
-            if (q.isMultipleChoice)
-              ..._buildChoices(q)
-            else
-              _buildFreeText(),
+            if (q.isMultipleChoice) ..._buildChoices(q) else _buildFreeText(),
             const Spacer(),
             Align(
               alignment: Alignment.centerRight,
@@ -225,7 +224,9 @@ class _ChoiceTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = selected ? MezaColors.accentEmerald.withValues(alpha: 0.18) : MezaColors.surfaceRaised;
+    final bg = selected
+        ? MezaColors.accentEmerald.withValues(alpha: 0.18)
+        : MezaColors.surfaceRaised;
     final border = selected ? MezaColors.accentEmerald : Colors.transparent;
     return Material(
       color: bg,
@@ -252,9 +253,8 @@ class _ChoiceTile extends StatelessWidget {
                         : MezaColors.inkMuted,
                     width: 2,
                   ),
-                  color: selected
-                      ? MezaColors.accentEmerald
-                      : Colors.transparent,
+                  color:
+                      selected ? MezaColors.accentEmerald : Colors.transparent,
                 ),
               ),
               const SizedBox(width: 12),

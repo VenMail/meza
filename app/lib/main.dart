@@ -118,6 +118,7 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
   static const _stableUserNameKey = 'meza.user.name';
   static const _stableVoiceKey = 'meza.user.voice';
   static const _onboardingDoneKey = 'meza.onboarding.done';
+  static const _pendingServerDeleteIdsKey = 'meza.pending.server_delete_ids';
 
   @override
   void initState() {
@@ -165,6 +166,9 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
     final hasStoredGoogleAccount =
         (tokenStore.readRefreshToken()?.isNotEmpty ?? false) &&
             (tokenStore.readEmail()?.isNotEmpty ?? false);
+    final hasStoredVenmailAccount =
+        (tokenStore.readVenmailToken()?.isNotEmpty ?? false) &&
+            (tokenStore.readVenmailEmail()?.isNotEmpty ?? false);
     if (!mounted) return;
     setState(() {
       _userId = id!;
@@ -178,21 +182,36 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
       const Duration(minutes: 5),
       (_) => unawaited(_runMailSyncCycle(triggerGateway: false)),
     );
+    unawaited(_retryPendingServerDeletes());
     if (onboardingDone) {
-      unawaited(_registerStoredGoogleAccount(syncNow: true));
+      if (tokenStore.readProvider() == 'venmail' || hasStoredVenmailAccount) {
+        unawaited(_registerStoredVenmailAccount(syncNow: true));
+        return;
+      }
+      if (hasStoredGoogleAccount) {
+        unawaited(_registerStoredGoogleAccount(syncNow: true));
+      } else {
+        unawaited(_runMailSyncCycle(triggerGateway: true));
+      }
     } else if (hasStoredGoogleAccount) {
       // OAuth can finish before the final onboarding CTA is tapped. Keep the
       // mailbox registered/synced so a browser refresh does not strand the
       // user in a "connected but empty" state.
       unawaited(_registerStoredGoogleAccount(syncNow: true));
+    } else if (hasStoredVenmailAccount) {
+      unawaited(_registerStoredVenmailAccount(syncNow: true));
     } else {
       unawaited(_runMailSyncCycle(triggerGateway: true));
     }
   }
 
-  Future<bool> _registerStoredGoogleAccount({required bool syncNow}) async {
+  Future<({bool ok, String? message})> _registerStoredGoogleAccount({
+    required bool syncNow,
+  }) async {
     try {
-      if (_userId.isEmpty) return false;
+      if (_userId.isEmpty) {
+        return (ok: false, message: 'missing local user id');
+      }
       final tokens = await TokenStore.open();
       final refresh = tokens.readRefreshToken();
       final email = tokens.readEmail();
@@ -200,31 +219,100 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
           refresh.isEmpty ||
           email == null ||
           email.isEmpty) {
-        return false;
+        return (ok: false, message: 'missing saved Google token or email');
       }
 
       final access = await _freshGoogleAccessToken();
       _googleAccessToken = access;
       final client = ref.read(gatewayClientProvider);
-      final account = await client.mailAccountAdd(
+      final account = await client.mailAccountAddRequired(
         userId: _userId,
         email: email,
         refreshToken: refresh,
         accessToken: access,
       );
-      if (account == null) return false;
 
       await _rememberMailAccount(account);
       if (syncNow) {
-        await client.mailSyncRun(userId: _userId);
+        final sync = await client.mailSyncRunRequired(userId: _userId);
+        final errors = (sync['errors'] as List?)?.whereType<Object>().toList();
+        if (errors != null && errors.isNotEmpty) {
+          debugPrint('gmail sync completed with errors: $errors');
+        }
         unawaited(client.hydrateUnderstanding(userId: _userId));
         await _runMailSyncCycle(triggerGateway: false);
       }
-      return true;
+      return (ok: true, message: null);
     } catch (e) {
       debugPrint('gmail account registration failed: $e');
-      return false;
+      unawaited(_reportClientLog(
+        event: 'mail.register.google.failed',
+        message: e.toString(),
+      ));
+      return (ok: false, message: _shortFailure(e));
     }
+  }
+
+  Future<({bool ok, String? message})> _registerStoredVenmailAccount({
+    required bool syncNow,
+  }) async {
+    try {
+      if (_userId.isEmpty) {
+        return (ok: false, message: 'missing local user id');
+      }
+      final tokens = await TokenStore.open();
+      final token = tokens.readVenmailToken();
+      final email = tokens.readVenmailEmail();
+      if (token == null || token.isEmpty || email == null || email.isEmpty) {
+        return (ok: false, message: 'missing saved Venmail token or email');
+      }
+
+      final client = ref.read(gatewayClientProvider);
+      final account = await client.mailAccountAddRequired(
+        userId: _userId,
+        email: email,
+        refreshToken: token,
+        provider: 'venmail',
+        scope: 'inbox:read thread:read',
+      );
+
+      await _rememberMailAccount(account);
+      if (syncNow) {
+        final sync = await client.mailSyncRunRequired(userId: _userId);
+        final errors = (sync['errors'] as List?)?.whereType<Object>().toList();
+        if (errors != null && errors.isNotEmpty) {
+          debugPrint('venmail sync completed with errors: $errors');
+        }
+        unawaited(client.hydrateUnderstanding(userId: _userId));
+        await _runMailSyncCycle(triggerGateway: false);
+      }
+      return (ok: true, message: null);
+    } catch (e) {
+      debugPrint('venmail account registration failed: $e');
+      unawaited(_reportClientLog(
+        event: 'mail.register.venmail.failed',
+        message: e.toString(),
+      ));
+      return (ok: false, message: _shortFailure(e));
+    }
+  }
+
+  Future<void> _reportClientLog({
+    required String event,
+    required String message,
+    Map<String, dynamic> fields = const {},
+  }) async {
+    await ref.read(gatewayClientProvider).clientLog(
+          userId: _userId,
+          event: event,
+          message: message,
+          fields: fields,
+        );
+  }
+
+  String _shortFailure(Object e) {
+    final raw = e.toString();
+    return raw.length <= 180 ? raw : '${raw.substring(0, 180)}...';
   }
 
   Future<String?> _freshGoogleAccessToken() async {
@@ -266,7 +354,12 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
       debugPrint('onboarding done: name=$_name');
       _stage = _Stage.shell;
     });
-    unawaited(_registerStoredGoogleAccount(syncNow: true));
+    final tokens = await TokenStore.open();
+    if (tokens.readProvider() == 'venmail') {
+      unawaited(_registerStoredVenmailAccount(syncNow: true));
+    } else {
+      unawaited(_registerStoredGoogleAccount(syncNow: true));
+    }
   }
 
   Future<void> _rememberMailAccount(Map<String, dynamic>? account) async {
@@ -279,7 +372,11 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
     await store.upsertAccount(MailAccount(
       id: id,
       email: email,
-      label: provider == 'gmail' ? 'Gmail' : provider.toUpperCase(),
+      label: switch (provider) {
+        'gmail' => 'Gmail',
+        'venmail' => 'Venmail',
+        _ => provider.toUpperCase(),
+      },
       provider: provider,
     ));
   }
@@ -365,13 +462,17 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
     if (_personality != null) return _personality;
     if (_personalityInFlight) return null;
     final token = await _freshGoogleAccessToken();
-    if (token == null || token.isEmpty) return null;
+    final localEmails = token == null || token.isEmpty
+        ? await _recentLocalEmailLite(limit: 60)
+        : const <Map<String, dynamic>>[];
+    if ((token == null || token.isEmpty) && localEmails.isEmpty) return null;
     _personalityInFlight = true;
     try {
       final client = ref.read(gatewayClientProvider);
       final doc = await client.buildPersonality(
         userId: _userId,
-        accessToken: token,
+        accessToken: token ?? 'local-cache',
+        emails: localEmails,
       );
       if (!mounted) return doc;
       setState(() => _personality = doc);
@@ -415,20 +516,191 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
   Future<BriefingSet?> _fetchBriefingImpl() async {
     try {
       final token = await _freshGoogleAccessToken();
-      if (token == null || token.isEmpty) return null;
+      // Gmail can fetch live through its access token. IMAP/Venmail cannot, so
+      // they build cards from the encrypted local cache hydrated by sync.
+      final localEmails = token == null || token.isEmpty
+          ? await _recentLocalEmailLite(limit: 80)
+          : const <Map<String, dynamic>>[];
+      if ((token == null || token.isEmpty) && localEmails.isEmpty) {
+        return null;
+      }
 
       final personality = await _ensurePersonality();
       final client = ref.read(gatewayClientProvider);
-      return await client.fetchFlashcards(
+      final briefing = await client.fetchFlashcards(
         userId: _userId,
-        accessToken: token,
+        accessToken: token ?? 'local-cache',
         personalityMd: personality?.markdown,
+        emails: localEmails,
       );
+      if (briefing == null) return null;
+      final fallbackEmails = localEmails.isNotEmpty
+          ? localEmails
+          : await _recentLocalEmailLite(limit: 20);
+      return await _repairSparseBriefing(briefing, fallbackEmails);
     } catch (e) {
       debugPrint('briefing fetch error: $e');
       return null;
     }
   }
+
+  Future<BriefingSet> _repairSparseBriefing(
+    BriefingSet briefing,
+    List<Map<String, dynamic>> localEmails,
+  ) async {
+    final needsRepair = briefing.cards.any((c) => !_hasVisibleBriefing(c));
+    if (!needsRepair) return briefing;
+
+    final digestCards = await _fetchDigest();
+    final repaired = briefing.cards
+        .map((card) => _hasVisibleBriefing(card)
+            ? card
+            : _fallbackBriefingCard(card, digestCards, localEmails))
+        .toList(growable: false);
+    return BriefingSet(
+      generatedAtUnix: briefing.generatedAtUnix,
+      previousBriefingUnix: briefing.previousBriefingUnix,
+      spokenIntro: briefing.spokenIntro.trim().isNotEmpty
+          ? briefing.spokenIntro
+          : _fallbackBriefingIntro(repaired),
+      cards: repaired,
+    );
+  }
+
+  bool _hasVisibleBriefing(BriefingCard card) {
+    if (card.headline.trim().isNotEmpty) return true;
+    if (card.body.trim().isNotEmpty) return true;
+    if (card.dayBuckets.any((b) =>
+        b.summary150.trim().isNotEmpty ||
+        b.namedAtoms.isNotEmpty ||
+        b.groupedAtoms.isNotEmpty)) {
+      return true;
+    }
+    return false;
+  }
+
+  BriefingCard _fallbackBriefingCard(
+    BriefingCard original,
+    List<DigestCard> digestCards,
+    List<Map<String, dynamic>> localEmails,
+  ) {
+    final category = original.category;
+    final matches = digestCards.where((card) {
+      return switch (category) {
+        BriefingCategory.personal => card.kind == CardKind.lovedOnes ||
+            card.kind == CardKind.reply ||
+            card.kind == CardKind.peopleGap,
+        BriefingCategory.career =>
+          card.kind == CardKind.growthNudge || card.kind == CardKind.important,
+        BriefingCategory.newsInterests => card.kind == CardKind.newsletter ||
+            card.kind == CardKind.important ||
+            card.kind == CardKind.bill,
+      };
+    }).toList(growable: false);
+
+    final digestBody = matches
+        .take(2)
+        .map((c) => c.body.trim().isNotEmpty ? c.body.trim() : c.headline)
+        .where((s) => s.trim().isNotEmpty)
+        .join(' ');
+    final localBody = localEmails
+        .take(3)
+        .map((m) {
+          final from = (m['from_display'] as String?) ??
+              (m['from_address'] as String?) ??
+              'Someone';
+          final subject = (m['subject'] as String?)?.trim() ?? '';
+          return subject.isEmpty ? from : '$from: $subject';
+        })
+        .where((s) => s.trim().isNotEmpty)
+        .join('; ');
+    final body = digestBody.trim().isNotEmpty
+        ? digestBody.trim()
+        : localBody.trim().isNotEmpty
+            ? localBody.trim()
+            : _quietFallbackBody(category);
+    final headline =
+        matches.isNotEmpty && matches.first.headline.trim().isNotEmpty
+            ? matches.first.headline.trim()
+            : _fallbackHeadline(category);
+
+    return BriefingCard(
+      id: original.id,
+      category: original.category,
+      headline: headline,
+      spokenLine: original.spokenLine.trim().isNotEmpty
+          ? original.spokenLine
+          : '$headline. $body',
+      body: body,
+      citedEmailIds: original.citedEmailIds,
+      diveInPrompts: original.diveInPrompts.isNotEmpty
+          ? original.diveInPrompts
+          : const [
+              'What should I do first?',
+              'What can wait?',
+              'Open the source'
+            ],
+      mood: matches.isNotEmpty ? matches.first.mood : original.mood,
+      dayBuckets: original.dayBuckets,
+      recommendedAction: original.recommendedAction,
+    );
+  }
+
+  String _fallbackBriefingIntro(List<BriefingCard> cards) {
+    final visible = cards.where(_hasVisibleBriefing).length;
+    return visible == 0
+        ? "I don't have a strong briefing yet. Your mailbox is still syncing."
+        : "Here's what I can see from your inbox right now.";
+  }
+
+  String _fallbackHeadline(BriefingCategory category) => switch (category) {
+        BriefingCategory.personal => 'Personal inbox signals',
+        BriefingCategory.career => 'Career and work signals',
+        BriefingCategory.newsInterests => 'News and updates',
+      };
+
+  String _quietFallbackBody(BriefingCategory category) => switch (category) {
+        BriefingCategory.personal =>
+          'No direct personal asks surfaced yet. As sync fills in, this card will show replies, check-ins, and people who need attention.',
+        BriefingCategory.career =>
+          'No clear career moves surfaced yet. Work threads and opportunities will appear here as more mail is indexed.',
+        BriefingCategory.newsInterests =>
+          'No strong news or newsletter cluster surfaced yet. Updates will appear here once the mailbox baseline finishes syncing.',
+      };
+
+  Future<List<Map<String, dynamic>>> _recentLocalEmailLite({
+    int limit = 60,
+  }) async {
+    try {
+      final store = await ref.read(mailStoreProvider.future);
+      final accounts = await store.listAccounts();
+      if (accounts.isEmpty) return const [];
+      final messages = <MessageEnvelope>[];
+      for (final account in accounts) {
+        messages.addAll(await store.listRecentMessages(
+          accountId: account.id,
+          limit: limit,
+          includeOutbound: false,
+        ));
+      }
+      messages.sort((a, b) => b.sentAtMs.compareTo(a.sentAtMs));
+      return messages.take(limit).map(_emailLiteJson).toList(growable: false);
+    } catch (e) {
+      debugPrint('local email lite build failed: $e');
+      return const [];
+    }
+  }
+
+  Map<String, dynamic> _emailLiteJson(MessageEnvelope m) => <String, dynamic>{
+        'id': m.id,
+        'thread_id': m.threadId,
+        'from_display': m.effectiveDisplayName,
+        'from_address': m.fromAddress,
+        'subject': m.subject,
+        'snippet': m.bodyPreview,
+        'date_unix': m.sentAtMs ~/ 1000,
+        'is_news_or_bulk': m.isBulk,
+      };
 
   /// Voice dive-in: ask a follow-up on a briefing card and get the
   /// spoken answer back from the gateway.
@@ -463,12 +735,20 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
   }
 
   Future<void> _forgetAll() async {
+    Object? remoteDeleteError;
+    final deletedUserId = _userId;
     try {
-      await ref.read(gatewayClientProvider).complianceDelete(
-            userId: _userId,
-            // The in-app dialog already forced the user to type this.
-            confirmPhrase: 'delete everything about me',
-          );
+      try {
+        await ref.read(gatewayClientProvider).complianceDelete(
+              userId: deletedUserId,
+              // The in-app dialog already forced the user to type this.
+              confirmPhrase: 'delete everything about me',
+            );
+      } catch (e) {
+        remoteDeleteError = e;
+        debugPrint('remote forget-all failed after local confirmation: $e');
+        await _rememberPendingServerDelete(deletedUserId);
+      }
       await _clearLocalMailAndTokens(dropCacheKey: true);
       final prefs = await SharedPreferences.getInstance();
       final newUserId = _mintUserId();
@@ -489,11 +769,16 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
         _briefingCachedAt = null;
         _personality = null;
         _googleAccessToken = null;
+        _failure = remoteDeleteError == null
+            ? null
+            : _classifyError(remoteDeleteError);
         _stage = _Stage.onboarding;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('gone.'),
+        SnackBar(
+          content: Text(remoteDeleteError == null
+              ? 'gone.'
+              : 'local data cleared. server cleanup needs one more try.'),
           backgroundColor: MezaColors.surfaceOverlay,
         ),
       );
@@ -504,8 +789,16 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
   }
 
   Future<void> _disconnectMail() async {
+    Object? remoteRevokeError;
     try {
-      await ref.read(gatewayClientProvider).mailAccountRevoke(userId: _userId);
+      try {
+        await ref
+            .read(gatewayClientProvider)
+            .mailAccountRevoke(userId: _userId);
+      } catch (e) {
+        remoteRevokeError = e;
+        debugPrint('remote mail revoke failed before local disconnect: $e');
+      }
       await _clearLocalMailAndTokens();
       if (!mounted) return;
       setState(() {
@@ -515,11 +808,15 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
         _briefingInFlight = null;
         _personality = null;
         _pendingDrafts = const <Draft>[];
-        _failure = null;
+        _failure = remoteRevokeError == null
+            ? null
+            : _classifyError(remoteRevokeError);
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('mail disconnected.'),
+        SnackBar(
+          content: Text(remoteRevokeError == null
+              ? 'mail disconnected.'
+              : 'mail cleared here. server disconnect needs one more try.'),
           backgroundColor: MezaColors.surfaceOverlay,
         ),
       );
@@ -538,13 +835,93 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
   Future<void> _clearLocalMailAndTokens({bool dropCacheKey = false}) async {
     final tokens = await TokenStore.open();
     await tokens.clear();
-    final store = await ref.read(mailStoreProvider.future);
-    await store.clearAllMailData();
+    await _clearLocalMailState(dropCacheKey: dropCacheKey);
+  }
+
+  Future<void> _rememberPendingServerDelete(String userId) async {
+    if (userId.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final ids =
+        prefs.getStringList(_pendingServerDeleteIdsKey) ?? const <String>[];
+    if (ids.contains(userId)) return;
+    await prefs.setStringList(
+      _pendingServerDeleteIdsKey,
+      <String>[...ids, userId],
+    );
+  }
+
+  Future<void> _retryPendingServerDeletes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final ids = prefs.getStringList(_pendingServerDeleteIdsKey) ?? const [];
+    if (ids.isEmpty) return;
+
+    final remaining = <String>[];
+    for (final id in ids) {
+      try {
+        await ref.read(gatewayClientProvider).complianceDelete(
+              userId: id,
+              confirmPhrase: 'delete everything about me',
+            );
+      } catch (e) {
+        debugPrint('pending server delete retry failed for $id: $e');
+        remaining.add(id);
+      }
+    }
+    if (remaining.isEmpty) {
+      await prefs.remove(_pendingServerDeleteIdsKey);
+    } else {
+      await prefs.setStringList(_pendingServerDeleteIdsKey, remaining);
+    }
+  }
+
+  Future<void> _clearLocalMailState({bool dropCacheKey = false}) async {
+    MailStore? store;
+    try {
+      final openedStore = await ref.read(mailStoreProvider.future);
+      store = openedStore;
+      await openedStore.clearAllMailData();
+    } catch (e) {
+      // Privacy actions must still work when the mail DB provider is already
+      // wedged by SQLite open/configure errors. Blow away the cache files and
+      // force Riverpod to build a clean store on the next screen read.
+      debugPrint('local mail clear failed; deleting cache files: $e');
+      await MailStore.deleteLocalDatabaseFiles();
+      ref.invalidate(mailStoreProvider);
+    }
     if (dropCacheKey) {
-      await store.close();
+      try {
+        await store?.close();
+      } catch (e) {
+        debugPrint('mail store close during key reset failed: $e');
+      }
       ref.invalidate(mailStoreProvider);
       await MailCacheCrypto.clearKey();
     }
+  }
+
+  Future<void> _replaceMailConnection({bool clearTokens = true}) async {
+    // New mailbox means a new privacy boundary. Revoke server sync first, then
+    // wipe local mail/personality/briefing caches so an older account cannot
+    // leak into cards or "who needs you" after another provider signs in.
+    try {
+      await ref.read(gatewayClientProvider).mailAccountRevoke(userId: _userId);
+    } catch (e) {
+      debugPrint('mail revoke before replacement failed: $e');
+    }
+    if (clearTokens) {
+      await (await TokenStore.open()).clear();
+    }
+    await _clearLocalMailState();
+    if (!mounted) return;
+    setState(() {
+      _googleAccessToken = null;
+      _cachedBriefing = null;
+      _briefingCachedAt = null;
+      _briefingInFlight = null;
+      _personality = null;
+      _pendingDrafts = const <Draft>[];
+      _failure = null;
+    });
   }
 
   Future<void> _designateTrustees(List<String> channels) async {
@@ -613,6 +990,7 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
                     // soon as the user connects a mailbox — this is
                     // the natural moment to do it.
                     if (result.ok) {
+                      await _replaceMailConnection(clearTokens: false);
                       await MailNotificationService.requestPermission();
                       // Cache the access token so the briefing fetch
                       // can pass it to the gateway for real email data.
@@ -622,9 +1000,10 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
                       // SQLite even when the device is offline.
                       final registered =
                           await _registerStoredGoogleAccount(syncNow: true);
-                      if (!registered) {
-                        return const MailConnectResult.failure(
-                          'Google signed in, but Meza could not register or sync this mailbox. Try again.',
+                      if (!registered.ok) {
+                        return MailConnectResult.failure(
+                          'Google signed in, but mailbox setup failed: '
+                          '${registered.message ?? 'unknown error'}.',
                         );
                       }
                       // Kick off personality build in the background so
@@ -652,6 +1031,7 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
                     }
                     // Preserve for next attempt (cleared on success below)
                     setState(() => _lastImapValues = creds.toInitialValues());
+                    await _replaceMailConnection(clearTokens: true);
                     final ok = await gwClient.mailAccountAddImap(
                       userId: _userId,
                       email: creds.email,
@@ -680,6 +1060,22 @@ class _EntryState extends ConsumerState<_Entry> with WidgetsBindingObserver {
                       return const MailConnectResult.failure(
                           'Sign-in cancelled.');
                     }
+                    await _replaceMailConnection(clearTokens: true);
+                    final tokens = await TokenStore.open();
+                    await tokens.writeVenmail(
+                      token: vmResult.token,
+                      email: vmResult.email,
+                      name: vmResult.name,
+                    );
+                    final registered =
+                        await _registerStoredVenmailAccount(syncNow: true);
+                    if (!registered.ok) {
+                      return MailConnectResult.failure(
+                        'Venmail signed in, but mailbox setup failed: '
+                        '${registered.message ?? 'unknown error'}.',
+                      );
+                    }
+                    unawaited(_ensurePersonality());
                     return MailConnectResult.success(vmResult.email);
                   default:
                     return const MailConnectResult.failure(

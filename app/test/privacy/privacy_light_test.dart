@@ -21,7 +21,8 @@ void main() {
     expect(find.textContaining('KB'), findsNothing);
   });
 
-  testWidgets('amber state phrases the cloud turn as a sentence', (tester) async {
+  testWidgets('amber state phrases the cloud turn as a sentence',
+      (tester) async {
     await tester.pumpWidget(host(
       const PrivacyLight(state: PrivacyLightState.askedForHand),
     ));
@@ -40,7 +41,8 @@ void main() {
     expect(fired, 1);
   });
 
-  testWidgets('detail sheet surfaces one plain-language sentence', (tester) async {
+  testWidgets('detail sheet surfaces one plain-language sentence',
+      (tester) async {
     await tester.pumpWidget(host(
       const PrivacyDetail(state: PrivacyLightState.askedForHand),
     ));

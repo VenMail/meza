@@ -58,7 +58,8 @@ void main() {
     expect(fired, 1);
   });
 
-  testWidgets('reduce-motion path renders without motion breaks', (tester) async {
+  testWidgets('reduce-motion path renders without motion breaks',
+      (tester) async {
     await tester.pumpWidget(host(
       reduceMotion: true,
       child: const AvatarField(

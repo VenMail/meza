@@ -9,44 +9,50 @@ class MezaColors {
   const MezaColors._();
 
   // Surface tokens
-  static const Color surfaceVoid = Color(0xFF0B0705);      // App background — warm coffee-tinted black
-  static const Color surfaceRaised = Color(0xFF181110);   // Memory card backgrounds
+  static const Color surfaceVoid =
+      Color(0xFF0B0705); // App background — warm coffee-tinted black
+  static const Color surfaceRaised =
+      Color(0xFF181110); // Memory card backgrounds
   static const Color surfaceOverlay = Color(0xFF25201D); // Elevated surfaces
 
   // Ink tokens (text)
-  static const Color inkPrimary = Color(0xFFF5EDE0);     // Body text — cream, not white
-  static const Color inkMuted = Color(0xFF9A8F82);       // Captions, timestamps
-  static const Color inkSubtle = Color(0xFF6B6359);      // Hints, disabled
+  static const Color inkPrimary =
+      Color(0xFFF5EDE0); // Body text — cream, not white
+  static const Color inkMuted = Color(0xFF9A8F82); // Captions, timestamps
+  static const Color inkSubtle = Color(0xFF6B6359); // Hints, disabled
 
   // Accent tokens
-  static const Color accentEmber = Color(0xFFFF8A3D);     // Meza attention, amber privacy light
-  static const Color accentEmerald = Color(0xFF6FB091);   // Consent affirmed, green privacy light
-  static const Color accentStone = Color(0xFF5C5955);     // Offline, neutral privacy light
+  static const Color accentEmber =
+      Color(0xFFFF8A3D); // Meza attention, amber privacy light
+  static const Color accentEmerald =
+      Color(0xFF6FB091); // Consent affirmed, green privacy light
+  static const Color accentStone =
+      Color(0xFF5C5955); // Offline, neutral privacy light
 
   // Voice A palette (warm-feminine) — dawn coral → amber ember → soft gold
   static const List<Color> voiceAGradient = [
-    Color(0xFFFF7B6B),  // Dawn coral
-    Color(0xFFFF8A3D),  // Amber ember
-    Color(0xFFFFC94D),  // Soft gold
+    Color(0xFFFF7B6B), // Dawn coral
+    Color(0xFFFF8A3D), // Amber ember
+    Color(0xFFFFC94D), // Soft gold
   ];
 
   // Voice B palette (warm-masculine) — moonlit indigo → muted silver → deep plum
   static const List<Color> voiceBGradient = [
-    Color(0xFF6B5B95),  // Moonlit indigo
-    Color(0xFFB8B3C7),  // Muted silver
-    Color(0xFF8B6B8B),  // Deep plum
+    Color(0xFF6B5B95), // Moonlit indigo
+    Color(0xFFB8B3C7), // Muted silver
+    Color(0xFF8B6B8B), // Deep plum
   ];
 
   // Light mode (secondary — not the default)
-  static const Color lightSurface = Color(0xFFF5EDE0);    // Warm cream background
-  static const Color lightInk = Color(0xFF1F1510);      // Deep warm ink
+  static const Color lightSurface = Color(0xFFF5EDE0); // Warm cream background
+  static const Color lightInk = Color(0xFF1F1510); // Deep warm ink
   static const Color lightInkMuted = Color(0xFF6B5E55);
 
   // Time-of-day tilt (±5% conservative default)
   // These modifiers are applied programmatically via Color.lerp
-  static const double tiltMorning = 0.05;   // Brighten 5%
-  static const double tiltEvening = 0.08;    // Warm toward coral 8%
-  static const double tiltNight = -0.15;    // Dim 15%
+  static const double tiltMorning = 0.05; // Brighten 5%
+  static const double tiltEvening = 0.08; // Warm toward coral 8%
+  static const double tiltNight = -0.15; // Dim 15%
 }
 
 /// Voice identity color provider — maps voice selection to palette.
@@ -67,7 +73,7 @@ class VoicePalette {
   /// Voice A — warmer voice, dawn coral → amber → gold
   static const VoicePalette voiceA = VoicePalette(
     orbGradient: MezaColors.voiceAGradient,
-    primary: Color(0xFFFF8A3D),   // Amber ember
+    primary: Color(0xFFFF8A3D), // Amber ember
     secondary: Color(0xFFFFC94D), // Soft gold
     identifier: 'warmer',
   );
@@ -75,8 +81,8 @@ class VoicePalette {
   /// Voice B — cooler voice, moonlit indigo → silver → plum
   static const VoicePalette voiceB = VoicePalette(
     orbGradient: MezaColors.voiceBGradient,
-    primary: Color(0xFFB8B3C7),    // Muted silver
-    secondary: Color(0xFF6B5B95),  // Moonlit indigo
+    primary: Color(0xFFB8B3C7), // Muted silver
+    secondary: Color(0xFF6B5B95), // Moonlit indigo
     identifier: 'cooler',
   );
 }
@@ -106,7 +112,8 @@ class PrivacyLightState {
   static const PrivacyLightState askedForHand = PrivacyLightState(
     color: MezaColors.accentEmber,
     phrase: 'I asked for a hand with that.',
-    detail: 'I asked a language model to help me say that more warmly. Nothing about the people in your life was sent.',
+    detail:
+        'I asked a language model to help me say that more warmly. Nothing about the people in your life was sent.',
   );
 
   /// Stone — offline or disabled

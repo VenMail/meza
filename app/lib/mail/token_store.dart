@@ -36,6 +36,10 @@ class TokenStore {
   static const _kAccess = 'meza.google.access';
   static const _kRefresh = 'meza.google.refresh';
   static const _kEmail = 'meza.google.email';
+  static const _kProvider = 'meza.mail.provider';
+  static const _kVenmailToken = 'meza.venmail.token';
+  static const _kVenmailEmail = 'meza.venmail.email';
+  static const _kVenmailName = 'meza.venmail.name';
 
   Future<void> write({
     required String accessToken,
@@ -45,14 +49,38 @@ class TokenStore {
     await _write(_kAccess, accessToken);
     await _write(_kRefresh, refreshToken);
     if (email != null) await _write(_kEmail, email);
+    await _write(_kProvider, 'gmail');
+  }
+
+  Future<void> writeVenmail({
+    required String token,
+    required String email,
+    String name = '',
+  }) async {
+    await _write(_kVenmailToken, token);
+    await _write(_kVenmailEmail, email);
+    await _write(_kVenmailName, name);
+    await _write(_kProvider, 'venmail');
   }
 
   String? readAccessToken() => _cache[_kAccess];
   String? readRefreshToken() => _cache[_kRefresh];
   String? readEmail() => _cache[_kEmail];
+  String? readProvider() => _cache[_kProvider];
+  String? readVenmailToken() => _cache[_kVenmailToken];
+  String? readVenmailEmail() => _cache[_kVenmailEmail];
+  String? readVenmailName() => _cache[_kVenmailName];
 
   Future<void> clear() async {
-    for (final key in [_kAccess, _kRefresh, _kEmail]) {
+    for (final key in [
+      _kAccess,
+      _kRefresh,
+      _kEmail,
+      _kProvider,
+      _kVenmailToken,
+      _kVenmailEmail,
+      _kVenmailName,
+    ]) {
       _cache.remove(key);
       try {
         await _secure.delete(key: key);
@@ -64,7 +92,15 @@ class TokenStore {
   }
 
   Future<void> _load() async {
-    for (final key in [_kAccess, _kRefresh, _kEmail]) {
+    for (final key in [
+      _kAccess,
+      _kRefresh,
+      _kEmail,
+      _kProvider,
+      _kVenmailToken,
+      _kVenmailEmail,
+      _kVenmailName,
+    ]) {
       final secureValue = await _readSecure(key);
       final legacyValue = _prefs.getString(key);
       final value = secureValue ?? legacyValue;

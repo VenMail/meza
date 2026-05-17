@@ -14,7 +14,7 @@ enum BriefingCategory {
   career,
   newsInterests;
 
-  static BriefingCategory fromJson(String s) => switch (s) {
+  static BriefingCategory fromJson(Object? value) => switch (_asString(value)) {
         'personal' => BriefingCategory.personal,
         'career' => BriefingCategory.career,
         'news_interests' => BriefingCategory.newsInterests,
@@ -22,6 +22,12 @@ enum BriefingCategory {
         'news' => BriefingCategory.newsInterests,
         'relationships' => BriefingCategory.personal,
         _ => BriefingCategory.personal,
+      };
+
+  String get wireName => switch (this) {
+        BriefingCategory.personal => 'personal',
+        BriefingCategory.career => 'career',
+        BriefingCategory.newsInterests => 'news_interests',
       };
 
   String get label => switch (this) {
@@ -40,7 +46,7 @@ enum ReasonTier {
   openAsk,
   checkIn;
 
-  static ReasonTier fromJson(String? s) => switch (s) {
+  static ReasonTier fromJson(Object? value) => switch (_asString(value)) {
         'action' => ReasonTier.action,
         'active_thread' => ReasonTier.activeThread,
         'open_ask' => ReasonTier.openAsk,
@@ -62,7 +68,8 @@ enum RecommendedActionKind {
   forwardTo,
   markDone;
 
-  static RecommendedActionKind fromJson(String? s) => switch (s) {
+  static RecommendedActionKind fromJson(Object? value) =>
+      switch (_asString(value)) {
         'reply' => RecommendedActionKind.reply,
         'reply_all' => RecommendedActionKind.replyAll,
         'decline' => RecommendedActionKind.decline,
@@ -83,7 +90,8 @@ enum RecommendedConfidence {
   medium,
   low;
 
-  static RecommendedConfidence fromJson(String? s) => switch (s) {
+  static RecommendedConfidence fromJson(Object? value) =>
+      switch (_asString(value)) {
         'high' => RecommendedConfidence.high,
         'medium' => RecommendedConfidence.medium,
         'low' => RecommendedConfidence.low,
@@ -113,11 +121,11 @@ class RecommendedAction {
 
   factory RecommendedAction.fromJson(Map<String, dynamic> j) =>
       RecommendedAction(
-        kind: RecommendedActionKind.fromJson(j['kind'] as String?),
-        verbLabel: (j['verb_label'] as String?) ?? '',
-        bodyDraft: j['body_draft'] as String?,
-        rationale: (j['rationale'] as String?) ?? '',
-        confidence: RecommendedConfidence.fromJson(j['confidence'] as String?),
+        kind: RecommendedActionKind.fromJson(j['kind']),
+        verbLabel: _asString(j['verb_label']),
+        bodyDraft: _asNullableString(j['body_draft']),
+        rationale: _asString(j['rationale']),
+        confidence: RecommendedConfidence.fromJson(j['confidence']),
         actionPlan: j['action_plan'] is Map
             ? ActionPlan.fromJson(
                 (j['action_plan'] as Map).cast<String, dynamic>(),
@@ -161,28 +169,23 @@ class ActionPlan {
   });
 
   factory ActionPlan.fromJson(Map<String, dynamic> j) => ActionPlan(
-        id: (j['id'] as String?) ?? '',
-        type: (j['type'] as String?) ?? '',
-        risk: (j['risk'] as String?) ?? 'medium',
-        confidence: RecommendedConfidence.fromJson(j['confidence'] as String?),
+        id: _asString(j['id']),
+        type: _asString(j['type']),
+        risk: _asString(j['risk'], fallback: 'medium'),
+        confidence: RecommendedConfidence.fromJson(j['confidence']),
         requiresApproval: (j['requires_approval'] as bool?) ?? true,
-        recipients: ((j['recipients'] as List?) ?? const <Object?>[])
-            .whereType<String>()
+        recipients: _asStringList(j['recipients']),
+        draft: _asNullableString(j['draft']),
+        providerOps: _asMapList(j['provider_ops'])
+            .map(ProviderOpPlan.fromJson)
             .toList(growable: false),
-        draft: j['draft'] as String?,
-        providerOps: ((j['provider_ops'] as List?) ?? const <Object?>[])
-            .whereType<Map<Object?, Object?>>()
-            .map((m) => ProviderOpPlan.fromJson(m.cast<String, dynamic>()))
-            .toList(growable: false),
-        citations: ((j['citations'] as List?) ?? const <Object?>[])
-            .whereType<String>()
-            .toList(growable: false),
-        reasoningSummary: (j['reasoning_summary'] as String?) ?? '',
+        citations: _asStringList(j['citations']),
+        reasoningSummary: _asString(j['reasoning_summary']),
         undoPlan: j['undo_plan'] is Map
             ? UndoPlan.fromJson((j['undo_plan'] as Map).cast<String, dynamic>())
             : null,
-        expiresAtUnix: (j['expires_at_unix'] as num?)?.toInt(),
-        feedbackState: (j['feedback_state'] as String?) ?? 'unreviewed',
+        expiresAtUnix: _asNullableInt(j['expires_at_unix']),
+        feedbackState: _asString(j['feedback_state'], fallback: 'unreviewed'),
       );
 }
 
@@ -199,11 +202,9 @@ class ProviderOpPlan {
   });
 
   factory ProviderOpPlan.fromJson(Map<String, dynamic> j) => ProviderOpPlan(
-        provider: (j['provider'] as String?) ?? '',
-        op: (j['op'] as String?) ?? '',
-        payload: j['payload'] is Map
-            ? (j['payload'] as Map).cast<String, dynamic>()
-            : const <String, dynamic>{},
+        provider: _asString(j['provider']),
+        op: _asString(j['op']),
+        payload: _asStringMap(j['payload']),
       );
 }
 
@@ -219,7 +220,7 @@ class UndoPlan {
 
   factory UndoPlan.fromJson(Map<String, dynamic> j) => UndoPlan(
         available: (j['available'] as bool?) ?? false,
-        description: (j['description'] as String?) ?? '',
+        description: _asString(j['description']),
       );
 }
 
@@ -232,8 +233,8 @@ class GeoTag {
   const GeoTag({this.country, this.city});
 
   factory GeoTag.fromJson(Map<String, dynamic> j) => GeoTag(
-        country: j['country'] as String?,
-        city: j['city'] as String?,
+        country: _asNullableString(j['country']),
+        city: _asNullableString(j['city']),
       );
 
   /// Best human-readable label, e.g. "Lagos" or "Lagos · NG" or "NG".
@@ -265,10 +266,10 @@ class NamedAtom {
   });
 
   factory NamedAtom.fromJson(Map<String, dynamic> j) => NamedAtom(
-        contact: (j['contact'] as String?) ?? '',
-        atom: (j['atom'] as String?) ?? '',
-        mailId: (j['mail_id'] as String?) ?? '',
-        reasonTier: ReasonTier.fromJson(j['reason_tier'] as String?),
+        contact: _asString(j['contact']),
+        atom: _asString(j['atom']),
+        mailId: _asString(j['mail_id']),
+        reasonTier: ReasonTier.fromJson(j['reason_tier']),
       );
 }
 
@@ -291,13 +292,13 @@ class GroupedAtom {
   });
 
   factory GroupedAtom.fromJson(Map<String, dynamic> j) => GroupedAtom(
-        label: (j['label'] as String?) ?? '',
-        count: (j['count'] as int?) ?? 0,
-        names: (j['names'] as List?)?.cast<String>(),
-        geo: j['geo'] is Map<String, dynamic>
-            ? GeoTag.fromJson(j['geo'] as Map<String, dynamic>)
+        label: _asString(j['label']),
+        count: _asInt(j['count']),
+        names: j.containsKey('names') ? _asStringList(j['names']) : null,
+        geo: j['geo'] is Map
+            ? GeoTag.fromJson((j['geo'] as Map).cast<String, dynamic>())
             : null,
-        mailIds: ((j['mail_ids'] as List?) ?? const []).cast<String>(),
+        mailIds: _asStringList(j['mail_ids']),
       );
 }
 
@@ -329,23 +330,18 @@ class DayBucket {
   });
 
   factory DayBucket.fromJson(Map<String, dynamic> j) => DayBucket(
-        dayLabel: (j['day_label'] as String?) ?? '',
-        dayStartUnix: (j['day_start_unix'] as int?) ?? 0,
-        dayEndUnix: (j['day_end_unix'] as int?) ?? 0,
-        mailCountTotal: (j['mail_count_total'] as int?) ?? 0,
-        mailCountShown: (j['mail_count_shown'] as int?) ?? 0,
-        summary150: (j['summary_150'] as String?) ?? '',
-        namedAtoms: ((j['named_atoms'] as List?) ?? const [])
-            .cast<Map<String, dynamic>>()
-            .map(NamedAtom.fromJson)
-            .toList(),
-        groupedAtoms: ((j['grouped_atoms'] as List?) ?? const [])
-            .cast<Map<String, dynamic>>()
-            .map(GroupedAtom.fromJson)
-            .toList(),
-        sourceMailIds:
-            ((j['source_mail_ids'] as List?) ?? const []).cast<String>(),
-        topSenders: ((j['top_senders'] as List?) ?? const []).cast<String>(),
+        dayLabel: _asString(j['day_label']),
+        dayStartUnix: _asInt(j['day_start_unix']),
+        dayEndUnix: _asInt(j['day_end_unix']),
+        mailCountTotal: _asInt(j['mail_count_total']),
+        mailCountShown: _asInt(j['mail_count_shown']),
+        summary150: _asString(j['summary_150']),
+        namedAtoms:
+            _asMapList(j['named_atoms']).map(NamedAtom.fromJson).toList(),
+        groupedAtoms:
+            _asMapList(j['grouped_atoms']).map(GroupedAtom.fromJson).toList(),
+        sourceMailIds: _asStringList(j['source_mail_ids']),
+        topSenders: _asStringList(j['top_senders']),
       );
 
   bool get truncated => mailCountTotal > mailCountShown;
@@ -383,26 +379,24 @@ class BriefingCard {
     this.recommendedAction,
   });
 
-  factory BriefingCard.fromJson(Map<String, dynamic> j) => BriefingCard(
-        id: j['id'] as String,
-        category: BriefingCategory.fromJson(j['category'] as String),
-        headline: j['headline'] as String,
-        spokenLine: j['spoken_line'] as String,
-        body: j['body'] as String,
-        citedEmailIds:
-            ((j['cited_email_ids'] as List?) ?? const []).cast<String>(),
-        diveInPrompts:
-            ((j['dive_in_prompts'] as List?) ?? const []).cast<String>(),
-        mood: moodFromId(j['mood'] as int? ?? 0),
-        dayBuckets: ((j['day_buckets'] as List?) ?? const [])
-            .cast<Map<String, dynamic>>()
-            .map(DayBucket.fromJson)
-            .toList(),
-        recommendedAction: j['recommended_action'] != null
-            ? RecommendedAction.fromJson(
-                j['recommended_action'] as Map<String, dynamic>)
-            : null,
-      );
+  factory BriefingCard.fromJson(Map<String, dynamic> j) {
+    final category = BriefingCategory.fromJson(j['category']);
+    return BriefingCard(
+      id: _asString(j['id'], fallback: 'briefing-${category.wireName}'),
+      category: category,
+      headline: _asString(j['headline']),
+      spokenLine: _asString(j['spoken_line']),
+      body: _asString(j['body']),
+      citedEmailIds: _asStringList(j['cited_email_ids']),
+      diveInPrompts: _asStringList(j['dive_in_prompts']),
+      mood: moodFromId(_asInt(j['mood'])),
+      dayBuckets: _asMapList(j['day_buckets']).map(DayBucket.fromJson).toList(),
+      recommendedAction: j['recommended_action'] is Map
+          ? RecommendedAction.fromJson(
+              (j['recommended_action'] as Map).cast<String, dynamic>())
+          : null,
+    );
+  }
 
   /// The primary on-screen line for the card. Prefers the freshest
   /// bucket's `summary_150`; falls back to the legacy `body` when the
@@ -414,7 +408,51 @@ class BriefingCard {
     return body;
   }
 
+  /// The sentence/paragraph the user hears through TTS. This is the most
+  /// faithful card summary, so visual briefing surfaces should lead with it.
+  String get primarySummary {
+    final spoken = spokenLine.trim();
+    if (spoken.isNotEmpty) return spoken;
+    final screen = screenLine.trim();
+    if (screen.isNotEmpty) return screen;
+    return body.trim();
+  }
+
   DayBucket? get newestBucket => dayBuckets.isEmpty ? null : dayBuckets.first;
+
+  /// All local mail ids that can ground or open this card. Newer briefing
+  /// payloads can carry ids in day buckets and action-plan citations even
+  /// when the legacy top-level `cited_email_ids` field is empty.
+  List<String> get evidenceEmailIds {
+    final out = <String>[];
+    void add(String? raw) {
+      final id = raw?.trim();
+      if (id == null || id.isEmpty || out.contains(id)) return;
+      out.add(id);
+    }
+
+    for (final id in citedEmailIds) {
+      add(id);
+    }
+    for (final id
+        in recommendedAction?.actionPlan?.citations ?? const <String>[]) {
+      add(id);
+    }
+    for (final bucket in dayBuckets) {
+      for (final atom in bucket.namedAtoms) {
+        add(atom.mailId);
+      }
+      for (final group in bucket.groupedAtoms) {
+        for (final id in group.mailIds) {
+          add(id);
+        }
+      }
+      for (final id in bucket.sourceMailIds) {
+        add(id);
+      }
+    }
+    return List.unmodifiable(out);
+  }
 }
 
 @immutable
@@ -435,13 +473,10 @@ class BriefingSet {
   });
 
   factory BriefingSet.fromJson(Map<String, dynamic> j) => BriefingSet(
-        generatedAtUnix: j['generated_at_unix'] as int? ?? 0,
-        previousBriefingUnix: j['previous_briefing_unix'] as int?,
-        spokenIntro: (j['spoken_intro'] as String?) ?? '',
-        cards: ((j['cards'] as List?) ?? const [])
-            .cast<Map<String, dynamic>>()
-            .map(BriefingCard.fromJson)
-            .toList(),
+        generatedAtUnix: _asInt(j['generated_at_unix']),
+        previousBriefingUnix: _asNullableInt(j['previous_briefing_unix']),
+        spokenIntro: _asString(j['spoken_intro']),
+        cards: _asMapList(j['cards']).map(BriefingCard.fromJson).toList(),
       );
 
   bool get isEmpty => cards.isEmpty;
@@ -462,9 +497,47 @@ class PersonalityDoc {
   });
 
   factory PersonalityDoc.fromJson(Map<String, dynamic> j) => PersonalityDoc(
-        markdown: j['markdown'] as String? ?? '',
-        version: j['version'] as int? ?? 1,
-        generatedAtUnix: j['generated_at_unix'] as int? ?? 0,
-        emailsAnalyzed: j['emails_analyzed'] as int? ?? 0,
+        markdown: _asString(j['markdown']),
+        version: _asInt(j['version'], fallback: 1),
+        generatedAtUnix: _asInt(j['generated_at_unix']),
+        emailsAnalyzed: _asInt(j['emails_analyzed']),
       );
+}
+
+String _asString(Object? value, {String fallback = ''}) {
+  if (value == null) return fallback;
+  if (value is String) return value;
+  return value.toString();
+}
+
+String? _asNullableString(Object? value) => value is String ? value : null;
+
+int _asInt(Object? value, {int fallback = 0}) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value) ?? fallback;
+  return fallback;
+}
+
+int? _asNullableInt(Object? value) {
+  if (value == null) return null;
+  return _asInt(value);
+}
+
+List<String> _asStringList(Object? value) {
+  final raw = value is List ? value : const <Object?>[];
+  return raw.whereType<String>().toList(growable: false);
+}
+
+Map<String, dynamic> _asStringMap(Object? value) {
+  if (value is Map<Object?, Object?>) return value.cast<String, dynamic>();
+  return const <String, dynamic>{};
+}
+
+List<Map<String, dynamic>> _asMapList(Object? value) {
+  final raw = value is List ? value : const <Object?>[];
+  return raw
+      .whereType<Map<Object?, Object?>>()
+      .map((m) => m.cast<String, dynamic>())
+      .toList(growable: false);
 }
